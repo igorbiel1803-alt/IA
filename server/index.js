@@ -114,6 +114,59 @@ app.get("/api/plans", async (_req, res) => {
   } catch { res.status(503).json({ error: "Não foi possível carregar os planos." }); }
 });
 
+app.get("/api/projects", async (req, res) => {
+  try {
+    const auth = await authenticateRequest(req);
+    if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
+    const rows = await supabaseUserRequest(auth, "projects?select=id,name,description,status,updated_at&order=updated_at.desc&limit=50");
+    res.json({ projects: rows || [] });
+  } catch (error) { res.status(503).json({ error: error.message }); }
+});
+
+app.post("/api/projects", async (req, res) => {
+  try {
+    const auth = await authenticateRequest(req);
+    if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
+    const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
+    const description = typeof req.body?.description === "string" ? req.body.description.trim() : "";
+    if (!name || name.length > 100 || description.length > 5000)
+      return res.status(400).json({ error: "Informe um nome (até 100 caracteres) e uma descrição (até 5.000)." });
+    const rows = await supabaseUserRequest(auth, "projects?select=id,name,description,status,updated_at", {
+      method: "POST", headers: { Prefer: "return=representation" },
+      body: JSON.stringify({ user_id: auth.user.id, name, description })
+    });
+    res.status(201).json({ project: rows?.[0] || null });
+  } catch (error) { res.status(503).json({ error: error.message }); }
+});
+
+app.patch("/api/projects/:id", async (req, res) => {
+  try {
+    const auth = await authenticateRequest(req);
+    if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
+    if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) return res.status(400).json({ error: "Identificador inválido." });
+    const update = {};
+    if (typeof req.body?.name === "string" && req.body.name.trim()) update.name = req.body.name.trim().slice(0, 100);
+    if (typeof req.body?.description === "string") update.description = req.body.description.trim().slice(0, 5000);
+    if (["active","paused","completed","archived"].includes(req.body?.status)) update.status = req.body.status;
+    if (!Object.keys(update).length) return res.status(400).json({ error: "Nenhuma alteração válida enviada." });
+    update.updated_at = new Date().toISOString();
+    const rows = await supabaseUserRequest(auth, `projects?id=eq.${encodeURIComponent(req.params.id)}&select=id,name,description,status,updated_at`, {
+      method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify(update)
+    });
+    res.json({ project: rows?.[0] || null });
+  } catch (error) { res.status(503).json({ error: error.message }); }
+});
+
+app.delete("/api/projects/:id", async (req, res) => {
+  try {
+    const auth = await authenticateRequest(req);
+    if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
+    if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) return res.status(400).json({ error: "Identificador inválido." });
+    await supabaseUserRequest(auth, `projects?id=eq.${encodeURIComponent(req.params.id)}`, { method: "DELETE" });
+    res.json({ success: true });
+  } catch (error) { res.status(503).json({ error: error.message }); }
+});
+
 app.get("/api/memories", async (req, res) => {
   try {
     const auth = await authenticateRequest(req);
