@@ -59,9 +59,9 @@ const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY ||
 
 export const PLAN_CATALOG = [
   { id: "free", display_name: "Gratuito", price_brl_cents: 0, daily_message_limit: 500, model_id: "glm-5-3-free", active: true },
-  { id: "plus", display_name: "Academy Plus", price_brl_cents: 2990, daily_message_limit: 2000, model_id: "nemotron-ultra-free", active: true },
-  { id: "pro", display_name: "Academy Pro", price_brl_cents: 5990, daily_message_limit: 5000, model_id: "gemma-4-31b", active: true },
-  { id: "ultra", display_name: "Academy Ultra", price_brl_cents: 9990, daily_message_limit: 10000, model_id: "academy-astra", active: true }
+  { id: "plus", display_name: "Academy Plus", price_brl_cents: 3990, daily_message_limit: 2000, model_id: "nemotron-ultra-free", active: true },
+  { id: "pro", display_name: "Academy Pro", price_brl_cents: 7990, daily_message_limit: 5000, model_id: "gemma-4-31b", active: true },
+  { id: "ultra", display_name: "Academy Ultra", price_brl_cents: 12990, daily_message_limit: 10000, model_id: "academy-astra", active: true }
 ];
 const PLAN_RANK = { free: 0, plus: 1, pro: 2, ultra: 3 };
 // Somente modelos desta lista podem ser pedidos pelo navegador; o plano é conferido no servidor.
@@ -149,7 +149,12 @@ app.get("/api/plans", async (_req, res) => {
     });
     if (!response.ok) throw new Error("Planos indisponíveis.");
     const plans = await response.json();
-    res.json({ plans: Array.isArray(plans) && plans.length ? plans : PLAN_CATALOG });
+    // Preço exibido vem do catálogo oficial do servidor (banco pode estar desatualizado).
+    const merged = (Array.isArray(plans) && plans.length ? plans : PLAN_CATALOG).map(dbPlan => {
+      const local = PLAN_CATALOG.find(x => x.id === dbPlan.id);
+      return local ? { ...dbPlan, price_brl_cents: local.price_brl_cents, daily_message_limit: local.daily_message_limit, model_id: local.model_id } : dbPlan;
+    });
+    res.json({ plans: merged });
   } catch { res.json({ plans: PLAN_CATALOG, source: "catalogo-local" }); }
 });
 

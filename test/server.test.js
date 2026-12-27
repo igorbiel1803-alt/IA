@@ -119,7 +119,7 @@ test("modelos, planos, admin e pagamentos desligados", async () => {
     assert.ok(!models.models.some(m => m.id === "gemma-4-31b-free"));
     assert.ok(models.models.some(m => m.id === "academy-astra" && m.minPlan === "ultra"));
     const plans = await (await fetch(base + "/api/plans")).json();
-    assert.deepEqual(plans.plans.map(p => p.price_brl_cents), [0, 2990, 5990, 9990]);
+    assert.deepEqual(plans.plans.map(p => p.price_brl_cents), [0, 3990, 7990, 12990]);
     assert.equal((await fetch(base + "/api/admin/overview")).status, 401);
     const checkout = await fetch(base + "/api/payments/checkout", { method: "POST",
       headers: { "Content-Type": "application/json" }, body: JSON.stringify({ planId: "plus" }) });
