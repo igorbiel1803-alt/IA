@@ -144,7 +144,7 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
   try {
     const auth = await authenticateRequest(req);
     if (!auth) return res.status(401).json({ error: "Entre na sua conta para usar o chat." });
-    quota = await consumeChatQuota(auth);
+    const quota = await consumeChatQuota(auth);
     if (!quota?.allowed) return res.status(429).json({
       error: `Você atingiu seu limite diário de ${quota?.daily_limit || 500} mensagens. Sua cota será renovada à meia-noite (horário de Brasília).`,
       used: quota?.used || 0, limit: quota?.daily_limit || 500
@@ -169,7 +169,7 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
   try {
     auth = await authenticateRequest(req);
     if (!auth) return res.status(401).json({ error: "Entre na sua conta para usar o chat." });
-    const quota = await consumeChatQuota(auth);
+    quota = await consumeChatQuota(auth);
     if (!quota?.allowed) return res.status(429).json({
       error: `Você atingiu seu limite diário de ${quota?.daily_limit || 500} mensagens. Sua cota será renovada à meia-noite (horário de Brasília).`,
       used: quota?.used || 0, limit: quota?.daily_limit || 500
