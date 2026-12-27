@@ -47,3 +47,15 @@ A chave da API deve existir somente nas variáveis de ambiente do servidor. Nunc
 ## Estado atual
 
 Backend + tela de chat funcionais; a IA responde com uma chave válida de Groq/Gemini/OpenRouter (grátis) ou OpenAI configurada no servidor. Sem nenhuma chave, o servidor sobe, `/api/health` mostra `aiConfigured: false` e `/api/chat` retorna 503 explicando quais variáveis cadastrar — nenhuma resposta é simulada. Memória persistente por projeto, autenticação, limites por usuário, ferramentas e agentes especializados ainda precisam ser implementados e testados.
+
+## Catálogo Academy (fase de base)
+- `GET /api/catalog`: lista modelos comerciais, planos e assistentes.
+- `Chat 5.6` é o nome comercial do modelo básico; o modelo técnico é o que estiver configurado no provedor.
+- `POST /api/chat` e `POST /api/chat/stream` aceitam `assistant` (`general|code|research|writer|data`), `style` (`professional|concise|detailed|beginner`) e `model` (`chat-5-6`).
+- Modelos comerciais Plus/Pro permanecem bloqueados até haver autenticação, assinatura verificada no servidor, cotas e modelos técnicos configurados. Definir `ACADEMY_PLUS_MODEL` e `ACADEMY_PRO_MODEL` não concede acesso a usuários.
+
+## Banco de dados (Supabase)
+A migração `supabase/migrations/202612270001_academy_core.sql` cria perfis, conversas, mensagens, projetos, assistentes próprios, assinaturas, uso, notificações e auditoria, com RLS e grants explícitos. Ela foi aplicada ao projeto dedicado `oamnwgvitxsessndtsox` (região `sa-east-1`). O frontend usa somente a publishable key pública; nunca inclua service-role/secret key no navegador ou GitHub. O usuário só pode editar preferências do próprio perfil; mensagens também precisam pertencer a uma conversa própria. Escritas de assinatura, uso e auditoria devem vir de backend confiável/webhook. O frontend oferece cadastro/login por e-mail e senha e persiste conversas quando o usuário está autenticado; a confirmação de e-mail depende das URLs permitidas no painel Supabase.
+
+## CI
+O workflow `.github/workflows/ci.yml` executa `npm test` em pull requests e pushes para main.
