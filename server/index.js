@@ -4,7 +4,7 @@ import cors from "cors";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { rateLimit } from "express-rate-limit";
-import { runCoreAgent, streamCoreAgent, aiConfig, FREE_KEY_ENVS } from "./agent.js";
+import { runCoreAgent, streamCoreAgent, runAstraAgent, streamAstraAgent, aiConfig, FREE_KEY_ENVS } from "./agent.js";
 
 const app = express();
 const port = Number(process.env.PORT || 3001);
@@ -57,13 +57,17 @@ const chatLimiter = rateLimit({
 
 app.get("/api/health", (_req, res) => {
   const config = aiConfig();
+  const astra = aiConfig("astra");
   res.json({
     status: "online",
     service: "IA Academy AI Core",
     aiConfigured: config.configured,
     provider: config.provider,
     providerLabel: config.providerLabel,
-    model: config.model
+    model: config.model,
+    astraConfigured: Boolean(process.env.ASTRA_MODEL && astra.configured),
+    astraProvider: process.env.ASTRA_MODEL && astra.configured ? astra.provider : null,
+    astraModel: process.env.ASTRA_MODEL && astra.configured ? astra.model : null
   });
 });
 
@@ -85,6 +89,7 @@ function aiError(error) {
   console.error("AI request failed:", error?.code || error?.status || error?.message || "unknown");
   const label = aiConfig().providerLabel || "provedor de IA";
   if (error?.code === "AI_NOT_CONFIGURED") return { status: 503, error: "O núcleo de IA ainda não foi configurado no servidor." };
+  if (error?.code === "ASTRA_NOT_CONFIGURED") return { status: 503, error: "O Academy Astra ainda não foi configurado no servidor." };
   if (error?.status === 401 || error?.status === 403) return { status: 502, error: `A chave do provedor (${label}) foi recusada. Verifique a variável de ambiente no Render.` };
   if (error?.status === 429) return { status: 502, error: `Limite grátis do provedor (${label}) atingido por agora. Aguarde alguns minutos e tente de novo.` };
   if (error?.status === 404) return { status: 502, error: `Modelo não encontrado no provedor (${label}). Verifique a variável de modelo no Render.` };
