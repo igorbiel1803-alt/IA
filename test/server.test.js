@@ -30,7 +30,7 @@ test("sem chave: sobe, health aiConfigured=false provider=null, chat 503 citando
     const err = (await r.json()).error;
     assert.match(err, /GROQ_API_KEY/); assert.match(err, /GEMINI_API_KEY/); assert.match(err, /OPENROUTER_API_KEY/);
     const html = await (await fetch(base + "/")).text();
-    assert.match(html, /IA Academy AI/); assert.match(html, /Nova conversa/);
+    assert.match(html, /IA Academy AI/); assert.match(html, /Nova conversa/); assert.match(html, /api\/chat\/stream/);
     assert.equal((await fetch(base + "/api/inexistente")).status, 404);
   } finally { proc.kill(); }
 });
@@ -71,5 +71,16 @@ test("CORS: origem do site no Render e same-origin permitidas, origem estranha b
     const blocked = await post("https://site-estranho.example.com");
     assert.equal(blocked.status, 403);
     assert.match((await blocked.json()).error, /Origem não permitida/);
+  } finally { proc.kill(); }
+});
+
+test("stream sem chave: 503 claro, sem travar", async () => {
+  const { proc, base } = await startServer();
+  try {
+    const r = await fetch(base + "/api/chat/stream", { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: [{ role: "user", content: "oi" }] }) });
+    assert.equal(r.status, 503);
+    assert.match((await r.json()).error, /OPENROUTER_API_KEY/);
   } finally { proc.kill(); }
 });

@@ -38,6 +38,7 @@ No Render: serviço `ia-academy-ai-core` > Environment > Add Environment Variabl
 
 - `GET /api/health`: estado do serviço, `aiConfigured`, `provider` e `model` (sem expor a chave).
 - `POST /api/chat`: recebe `{ "messages": [{ "role": "user", "content": "..." }] }` e retorna `{ "reply": "..." }`.
+- `POST /api/chat/stream`: mesmo corpo, resposta em streaming (SSE `data: {"delta":"..."}` e `{"done":true}`), usada pela tela para mostrar o texto conforme a IA gera. Histórico considerado: últimas 12 mensagens; `max_tokens` adaptativo (450 normal, 900 tarefa longa/código).
 
 ## Segurança
 

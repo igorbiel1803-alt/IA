@@ -41,12 +41,33 @@ form.onsubmit=async e=>{
   const text=input.value.trim(); if(!text)return;
   input.value=''; add('user',text); history.push({role:'user',content:text});
   send.disabled=true; const wait=add('assistant','Pensando…');
+  const payload=JSON.stringify({messages:history.slice(-12)});
   try{
-    const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({messages:history.slice(-30)})});
-    const data=await r.json().catch(()=>({}));
-    if(!r.ok)throw new Error(data.error||('Erro '+r.status));
-    wait.textContent=data.reply; history.push({role:'assistant',content:data.reply});
+    let reply='';
+    try{
+      const r=await fetch('/api/chat/stream',{method:'POST',headers:{'Content-Type':'application/json'},body:payload});
+      if(!r.ok||!r.body)throw new Error(((await r.json().catch(()=>({}))).error)||('Erro '+r.status));
+      const reader=r.body.getReader(),dec=new TextDecoder(); let buf='';
+      while(true){
+        const {done,value}=await reader.read(); if(done)break;
+        buf+=dec.decode(value,{stream:true});
+        const parts=buf.split('\n\n'); buf=parts.pop();
+        for(const part of parts){
+          if(!part.startsWith('data:'))continue;
+          const data=JSON.parse(part.slice(5));
+          if(data.error)throw new Error(data.error);
+          if(data.delta){reply+=data.delta;wait.textContent=reply;chat.scrollTop=chat.scrollHeight;}
+        }
+      }
+      if(!reply)throw new Error('resposta vazia');
+    }catch(streamErr){
+      if(reply)throw streamErr; // já mostrou texto: não duplicar com fallback
+      const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:payload});
+      const data=await r.json().catch(()=>({}));
+      if(!r.ok)throw new Error(data.error||streamErr.message);
+      reply=data.reply; wait.textContent=reply;
+    }
+    history.push({role:'assistant',content:reply});
   }catch(err){ wait.className='msg error'; wait.textContent='Erro: '+err.message; history.pop(); }
   send.disabled=false; input.focus();
 };

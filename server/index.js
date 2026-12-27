@@ -4,7 +4,7 @@ import cors from "cors";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { rateLimit } from "express-rate-limit";
-import { runCoreAgent, aiConfig, FREE_KEY_ENVS } from "./agent.js";
+import { runCoreAgent, streamCoreAgent, aiConfig, FREE_KEY_ENVS } from "./agent.js";
 
 const app = express();
 const port = Number(process.env.PORT || 3001);
@@ -67,49 +67,58 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
+
+function validateChat(body) {
+  if (!aiConfig().configured) return { status: 503, error:
+    `A IA ainda não foi configurada no servidor. Cadastre uma chave GRÁTIS no Render (Environment): ${FREE_KEY_ENVS.join(" ou ")} (recomendado: OPENROUTER_API_KEY).` };
+  const { messages, projectContext = "" } = body ?? {};
+  if (!Array.isArray(messages) || messages.length === 0 || messages.length > 30)
+    return { status: 400, error: "Envie entre 1 e 30 mensagens." };
+  const valid = messages.every(m => m && ["user","assistant"].includes(m.role) &&
+    typeof m.content === "string" && m.content.trim() && m.content.length <= 12000);
+  if (!valid) return { status: 400, error: "Formato de mensagem inválido." };
+  if (typeof projectContext !== "string" || projectContext.length > 6000)
+    return { status: 400, error: "Contexto do projeto inválido." };
+  return { messages: messages.slice(-12), projectContext };
+}
+function aiError(error) {
+  console.error("AI request failed:", error?.code || error?.status || error?.message || "unknown");
+  const label = aiConfig().providerLabel || "provedor de IA";
+  if (error?.code === "AI_NOT_CONFIGURED") return { status: 503, error: "O núcleo de IA ainda não foi configurado no servidor." };
+  if (error?.status === 401 || error?.status === 403) return { status: 502, error: `A chave do provedor (${label}) foi recusada. Verifique a variável de ambiente no Render.` };
+  if (error?.status === 429) return { status: 502, error: `Limite grátis do provedor (${label}) atingido por agora. Aguarde alguns minutos e tente de novo.` };
+  if (error?.status === 404) return { status: 502, error: `Modelo não encontrado no provedor (${label}). Verifique a variável de modelo no Render.` };
+  return { status: 500, error: "Não foi possível processar a solicitação agora." };
+}
+
 app.post("/api/chat", chatLimiter, async (req, res) => {
+  const v = validateChat(req.body);
+  if (v.error) return res.status(v.status).json({ error: v.error });
   try {
-    if (!aiConfig().configured) {
-      return res.status(503).json({
-        error: `A IA ainda não foi configurada no servidor. Cadastre uma chave GRÁTIS no Render (Environment): ${FREE_KEY_ENVS.join(" ou ")} (recomendado: GROQ_API_KEY, chave grátis em console.groq.com > API Keys).`
-      });
-    }
-    const { messages, projectContext = "" } = req.body ?? {};
-    if (!Array.isArray(messages) || messages.length === 0 || messages.length > 30) {
-      return res.status(400).json({ error: "Envie entre 1 e 30 mensagens." });
-    }
-    const validMessages = messages.every(message =>
-      message &&
-      ["user", "assistant"].includes(message.role) &&
-      typeof message.content === "string" &&
-      message.content.trim().length > 0 &&
-      message.content.length <= 12000
-    );
-    if (!validMessages) {
-      return res.status(400).json({ error: "Formato de mensagem inválido." });
-    }
-    if (typeof projectContext !== "string" || projectContext.length > 6000) {
-      return res.status(400).json({ error: "Contexto do projeto inválido." });
-    }
-    const result = await runCoreAgent({ messages, projectContext });
+    const result = await runCoreAgent(v);
     res.json({ reply: result.text, model: result.model, provider: result.provider });
   } catch (error) {
-    console.error("AI request failed:", error?.code || error?.status || error?.message || "unknown");
-    if (error?.code === "AI_NOT_CONFIGURED") {
-      return res.status(503).json({ error: "O núcleo de IA ainda não foi configurado no servidor." });
-    }
-    const providerLabel = aiConfig().providerLabel || "provedor de IA";
-    if (error?.status === 401 || error?.status === 403) {
-      return res.status(502).json({ error: `A chave do provedor (${providerLabel}) foi recusada. Verifique a variável de ambiente no Render.` });
-    }
-    if (error?.status === 429) {
-      return res.status(502).json({ error: `Limite grátis do provedor (${providerLabel}) atingido por agora. Aguarde alguns minutos e tente de novo.` });
-    }
-    if (error?.status === 404) {
-      return res.status(502).json({ error: `Modelo não encontrado no provedor (${providerLabel}). Verifique a variável de modelo (ex.: GROQ_MODEL) no Render.` });
-    }
-    res.status(500).json({ error: "Não foi possível processar a solicitação agora." });
+    const e = aiError(error); res.status(e.status).json({ error: e.error });
   }
+});
+
+// Streaming (SSE): a tela mostra o texto conforme a IA gera, sem esperar o fim.
+app.post("/api/chat/stream", chatLimiter, async (req, res) => {
+  const v = validateChat(req.body);
+  if (v.error) return res.status(v.status).json({ error: v.error });
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream; charset=utf-8",
+    "Cache-Control": "no-cache, no-transform",
+    "Connection": "keep-alive",
+    "X-Accel-Buffering": "no"
+  });
+  const send = obj => res.write(`data: ${JSON.stringify(obj)}\n\n`);
+  try {
+    for await (const part of streamCoreAgent(v)) send(part);
+  } catch (error) {
+    send({ error: aiError(error).error });
+  }
+  res.end();
 });
 
 app.use(express.static(publicDir));
