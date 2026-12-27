@@ -109,3 +109,27 @@ test("rotas de projetos exigem sessão autenticada", async () => {
     assert.equal(create.status, 401);
   } finally { proc.kill(); }
 });
+
+test("modelos, planos, admin e pagamentos desligados", async () => {
+  const { proc, base } = await startServer();
+  try {
+    const models = await (await fetch(base + "/api/models")).json();
+    assert.ok(models.models.some(m => m.id === "gemma-4-31b-free" && m.minPlan === "free"));
+    assert.ok(models.models.some(m => m.id === "academy-astra" && m.minPlan === "ultra"));
+    const plans = await (await fetch(base + "/api/plans")).json();
+    assert.deepEqual(plans.plans.map(p => p.price_brl_cents), [0, 2990, 5990, 9990]);
+    assert.equal((await fetch(base + "/api/admin/overview")).status, 401);
+    const checkout = await fetch(base + "/api/payments/checkout", { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ planId: "plus" }) });
+    assert.equal(checkout.status, 401); // sem login, nunca cobra
+    const webhook = await fetch(base + "/api/payments/webhook", { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: "{}" });
+    assert.equal(webhook.status, 503); // sem segredo configurado, desligado
+    const badModel = await fetch(base + "/api/chat", { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: [{ role: "user", content: "oi" }], modelId: "inventado" }) });
+    assert.equal(badModel.status, 400);
+    const html = await (await fetch(base + "/")).text();
+    assert.match(html, /modelSelect/); assert.match(html, /Painel administrativo/); assert.match(html, /R\$ 0,00/);
+  } finally { proc.kill(); }
+});

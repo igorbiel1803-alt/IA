@@ -54,7 +54,9 @@ A chave da API deve existir somente nas variáveis de ambiente do servidor. Nunc
 - A função de cota é aplicada no banco, não aceita um plano informado pelo navegador. O usuário não pode alterar seu próprio plano nem promover a própria conta a administrador.
 - O Academy Pro usa uma rota separada para Gemma 4 31B; o Academy Ultra usa a rota separada do Academy Astra.
 
-**Ainda não está concluído:** checkout e confirmação automática de pagamentos, painel administrativo e atribuição segura do primeiro administrador, limites específicos dos planos pagos, painel administrativo com privilégios e bootstrap seguro, checkout e confirmação automática de pagamentos, definição final dos limites dos planos pagos, ferramentas/agentes especializados, geração de imagens/vídeos e testes completos de ponta a ponta. A memória manual já está implementada; ainda não há extração automática de fatos. Os botões dos planos ainda não cobram nem ativam assinaturas.
+**Implementado nesta etapa:** seleção de modelos com permissão por plano conferida no servidor (`GET /api/models`, campo `modelId` no chat), plano Gratuito exibido, painel administrativo protegido por `ADMIN_EMAILS` (`GET /api/admin/overview`), estrutura de pagamentos desligada (`POST /api/payments/checkout|cancel|webhook`, webhook com assinatura HMAC, nenhuma cobrança) e SQL complementar idempotente em `supabase/subscriptions-admin.sql`.
+
+**Ainda depende de configuração externa:** definir `ADMIN_EMAILS` no Render com o e-mail do responsável; contratar/escolher provedor de pagamentos, criar produtos recorrentes e cadastrar chaves no Render antes de ligar `PAYMENTS_ENABLED=true`; confirmar URLs/e-mails do Supabase Auth; ferramentas/agentes especializados e geração de mídia.
 
 A autenticação depende das configurações de e-mail e URLs permitidas no Supabase Auth. A publicação no Render deve ser verificada após os commits; não considerar o deploy concluído apenas porque o GitHub recebeu as alterações.
 

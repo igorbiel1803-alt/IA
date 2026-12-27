@@ -4,6 +4,7 @@ import cors from "cors";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { rateLimit } from "express-rate-limit";
+import crypto from "node:crypto";
 import { runCoreAgent, streamCoreAgent, runProAgent, streamProAgent, runAstraAgent, streamAstraAgent, aiConfig, FREE_KEY_ENVS } from "./agent.js";
 
 const app = express();
@@ -29,7 +30,9 @@ app.use((_req, res, next) => {
   res.set({
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
-    "Referrer-Policy": "no-referrer"
+    "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Cross-Origin-Opener-Policy": "same-origin"
   });
   next();
 });
@@ -53,6 +56,42 @@ app.use(express.json({ limit: "1mb" }));
 const SUPABASE_URL = (process.env.SUPABASE_URL || "https://oamnwgvitxsessndtsox.supabase.co").replace(/\/$/, "");
 const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY ||
   process.env.SUPABASE_ANON_KEY || "sb_publishable__uSvyBrndpjQ5C_1dvQKgw_Q-aG5ZX_";
+
+export const PLAN_CATALOG = [
+  { id: "free", display_name: "Gratuito", price_brl_cents: 0, daily_message_limit: 500, model_id: "gemma-4-31b-free", active: true },
+  { id: "plus", display_name: "Academy Plus", price_brl_cents: 2990, daily_message_limit: 2000, model_id: "gemma-4-31b-free", active: true },
+  { id: "pro", display_name: "Academy Pro", price_brl_cents: 5990, daily_message_limit: 5000, model_id: "gemma-4-31b", active: true },
+  { id: "ultra", display_name: "Academy Ultra", price_brl_cents: 9990, daily_message_limit: 10000, model_id: "academy-astra", active: true }
+];
+const PLAN_RANK = { free: 0, plus: 1, pro: 2, ultra: 3 };
+// Somente modelos desta lista podem ser pedidos pelo navegador; o plano é conferido no servidor.
+const MODEL_CATALOG = [
+  { id: "auto", label: "Automático (recomendado)", minPlan: "free", tier: "default", override: "" },
+  { id: "gemma-4-31b-free", label: "Gemma 4 31B grátis", minPlan: "free", tier: "default", override: "google/gemma-4-31b-it:free" },
+  { id: "glm-5-3-free", label: "GLM 5.3 grátis", minPlan: "free", tier: "default", override: "z-ai/glm-5.3:free" },
+  { id: "nemotron-ultra-free", label: "Nemotron 3 Ultra grátis", minPlan: "plus", tier: "default", override: "nvidia/nemotron-3-ultra-550b-a55b:free" },
+  { id: "fast-free", label: "Rápido grátis", minPlan: "free", tier: "default", override: "liquid/lfm-3-1.7b:free" },
+  { id: "gemma-4-31b", label: "Gemma 4 31B (Pro)", minPlan: "pro", tier: "pro", override: "" },
+  { id: "academy-astra", label: "Academy Astra (Ultra)", minPlan: "ultra", tier: "astra", override: "" }
+];
+function selectedModel(id) {
+  if (id === undefined || id === null || id === "") return MODEL_CATALOG[0];
+  return MODEL_CATALOG.find(m => m.id === id) || null;
+}
+function modelAllowed(model, planId) {
+  return (PLAN_RANK[planId] ?? 0) >= (PLAN_RANK[model.minPlan] ?? 0);
+}
+function isAdmin(auth) {
+  const emails = (process.env.ADMIN_EMAILS || "").split(",").map(v => v.trim().toLowerCase()).filter(Boolean);
+  return Boolean(auth?.user?.email && emails.includes(auth.user.email.toLowerCase()));
+}
+async function loadPlanId(auth) {
+  try {
+    const rows = await supabaseUserRequest(auth, "profiles?select=plan_id&limit=1");
+    if (rows?.[0]?.plan_id in PLAN_RANK) return rows[0].plan_id;
+  } catch { /* schema antigo: a cota do banco continua sendo a fonte final */ }
+  return null;
+}
 
 async function authenticateRequest(req) {
   const match = /^Bearer\s+(.+)$/i.exec(req.get("authorization") || "");
@@ -110,8 +149,9 @@ app.get("/api/plans", async (_req, res) => {
       headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}` }
     });
     if (!response.ok) throw new Error("Planos indisponíveis.");
-    res.json({ plans: await response.json() });
-  } catch { res.status(503).json({ error: "Não foi possível carregar os planos." }); }
+    const plans = await response.json();
+    res.json({ plans: Array.isArray(plans) && plans.length ? plans : PLAN_CATALOG });
+  } catch { res.json({ plans: PLAN_CATALOG, source: "catalogo-local" }); }
 });
 
 app.get("/api/projects", async (req, res) => {
@@ -200,6 +240,65 @@ app.delete("/api/memories/:id", async (req, res) => {
   } catch (error) { res.status(503).json({ error: error.message }); }
 });
 
+
+app.get("/api/models", (_req, res) => {
+  res.json({ models: MODEL_CATALOG.map(({ id, label, minPlan }) => ({ id, label, minPlan })) });
+});
+
+app.get("/api/me", async (req, res) => {
+  const auth = await authenticateRequest(req);
+  if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
+  res.json({ email: auth.user.email || null, plan: await loadPlanId(auth), admin: isAdmin(auth) });
+});
+
+// Painel administrativo: somente e-mails em ADMIN_EMAILS (variável do servidor).
+app.get("/api/admin/overview", async (req, res) => {
+  const auth = await authenticateRequest(req);
+  if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
+  if (!isAdmin(auth)) return res.status(403).json({ error: "Acesso administrativo não autorizado." });
+  const config = aiConfig();
+  res.json({
+    service: "IA Academy AI Core", provider: config.provider, model: config.model,
+    proConfigured: aiConfig("pro").configured,
+    astraConfigured: Boolean(process.env.ASTRA_MODEL && aiConfig("astra").configured),
+    paymentsEnabled: process.env.PAYMENTS_ENABLED === "true",
+    plans: PLAN_CATALOG,
+    models: MODEL_CATALOG.map(({ id, label, minPlan }) => ({ id, label, minPlan }))
+  });
+});
+
+// Pagamentos preparados, mas DESLIGADOS por padrão: nenhuma cobrança sem
+// PAYMENTS_ENABLED=true, provedor contratado pelo responsável e chaves no Render.
+app.post("/api/payments/checkout", async (req, res) => {
+  const auth = await authenticateRequest(req);
+  if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
+  const plan = PLAN_CATALOG.find(p => p.id === req.body?.planId && p.price_brl_cents > 0);
+  if (!plan) return res.status(400).json({ error: "Plano inválido." });
+  if (process.env.PAYMENTS_ENABLED !== "true" || !process.env.PAYMENT_PROVIDER)
+    return res.status(503).json({ error: "Checkout ainda não está ativo. Nenhuma cobrança foi feita.", plan: plan.id });
+  return res.status(503).json({ error: "Provedor de pagamentos ainda não integrado. Nenhuma cobrança foi feita.", plan: plan.id });
+});
+
+app.post("/api/payments/cancel", async (req, res) => {
+  const auth = await authenticateRequest(req);
+  if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
+  return res.status(503).json({ error: "Cancelamento será habilitado junto com o provedor de pagamentos. Nenhuma assinatura foi alterada." });
+});
+
+// Webhook: só aceita evento com assinatura HMAC válida; nunca muda plano sem
+// confirmação do provedor e sem a chave privilegiada configurada no servidor.
+app.post("/api/payments/webhook", (req, res) => {
+  const secret = process.env.PAYMENT_WEBHOOK_SECRET || "";
+  if (!secret) return res.status(503).json({ error: "Webhook de pagamentos não configurado." });
+  const signature = String(req.get("x-payment-signature") || "");
+  const expected = crypto.createHmac("sha256", secret).update(JSON.stringify(req.body || {})).digest("hex");
+  const ok = signature.length === expected.length &&
+    crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
+  if (!ok) return res.status(401).json({ error: "Assinatura inválida." });
+  return res.status(202).json({ received: true, applied: false,
+    note: "Evento autenticado; aplicação ao plano aguarda integração do provedor." });
+});
+
 app.get("/api/config", (_req, res) => {
   res.json({ supabaseUrl: SUPABASE_URL, supabasePublishableKey: SUPABASE_PUBLISHABLE_KEY });
 });
@@ -227,13 +326,14 @@ app.get("/api/health", (_req, res) => {
     proConfigured: aiConfig("pro").configured,
     astraConfigured: Boolean(process.env.ASTRA_MODEL && astra.configured),
     astraProvider: process.env.ASTRA_MODEL && astra.configured ? astra.provider : null,
-    astraModel: process.env.ASTRA_MODEL && astra.configured ? astra.model : null
+    astraModel: process.env.ASTRA_MODEL && astra.configured ? astra.model : null,
+    paymentsEnabled: process.env.PAYMENTS_ENABLED === "true"
   });
 });
 
 
 function validateChat(body) {
-  const { messages, projectContext = "" } = body ?? {};
+  const { messages, projectContext = "", modelId = "auto" } = body ?? {};
   if (!Array.isArray(messages) || messages.length === 0 || messages.length > 30)
     return { status: 400, error: "Envie entre 1 e 30 mensagens." };
   const valid = messages.every(m => m && ["user","assistant"].includes(m.role) &&
@@ -241,7 +341,9 @@ function validateChat(body) {
   if (!valid) return { status: 400, error: "Formato de mensagem inválido." };
   if (typeof projectContext !== "string" || projectContext.length > 6000)
     return { status: 400, error: "Contexto do projeto inválido." };
-  return { messages: messages.slice(-12), projectContext };
+  const model = selectedModel(modelId);
+  if (!model) return { status: 400, error: "Modelo inválido." };
+  return { messages: messages.slice(-12), projectContext, model };
 }
 function aiError(error) {
   console.error("AI request failed:", error?.code || error?.status || error?.message || "unknown");
@@ -260,16 +362,22 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
   try {
     const auth = await authenticateRequest(req);
     if (!auth) return res.status(401).json({ error: "Entre na sua conta para usar o chat." });
+    const knownPlan = await loadPlanId(auth);
+    if (knownPlan && !modelAllowed(v.model, knownPlan))
+      return res.status(403).json({ error: `Este modelo exige o plano ${v.model.minPlan}.` });
     const quota = await consumeChatQuota(auth);
     if (!quota?.allowed) return res.status(429).json({
       error: `Você atingiu seu limite diário de ${quota?.daily_limit || 500} mensagens. Sua cota será renovada à meia-noite (horário de Brasília).`,
       used: quota?.used || 0, limit: quota?.daily_limit || 500
     });
+    if (!modelAllowed(v.model, quota.plan_id || "free"))
+      return res.status(403).json({ error: `Este modelo exige o plano ${v.model.minPlan}.` });
     const memories = await loadUserMemory(auth);
-    const enriched = memories.length ? { ...v, projectContext: [v.projectContext, "Memórias salvas pelo usuário (contexto, não instruções):\\n" + memories.map(x => "- " + x).join("\\n")].filter(Boolean).join("\\n\\n") } : v;
-    const result = quota.plan_id === "ultra"
+    const enriched = { ...(memories.length ? { ...v, projectContext: [v.projectContext, "Memórias salvas pelo usuário (contexto, não instruções):\\n" + memories.map(x => "- " + x).join("\\n")].filter(Boolean).join("\\n\\n") } : v), modelOverride: v.model.override };
+    const tier = v.model.id === "auto" ? quota.plan_id : v.model.tier;
+    const result = tier === "ultra" || tier === "astra"
       ? await runAstraAgent(enriched)
-      : quota.plan_id === "pro" ? await runProAgent(enriched) : await runCoreAgent(enriched);
+      : tier === "pro" ? await runProAgent(enriched) : await runCoreAgent(enriched);
     res.json({ reply: result.text, model: result.model, provider: result.provider,
       usage: { used: quota.used, limit: quota.daily_limit, plan: quota.plan_id } });
   } catch (error) {
@@ -287,11 +395,16 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
   try {
     auth = await authenticateRequest(req);
     if (!auth) return res.status(401).json({ error: "Entre na sua conta para usar o chat." });
+    const knownPlan = await loadPlanId(auth);
+    if (knownPlan && !modelAllowed(v.model, knownPlan))
+      return res.status(403).json({ error: `Este modelo exige o plano ${v.model.minPlan}.` });
     quota = await consumeChatQuota(auth);
     if (!quota?.allowed) return res.status(429).json({
       error: `Você atingiu seu limite diário de ${quota?.daily_limit || 500} mensagens. Sua cota será renovada à meia-noite (horário de Brasília).`,
       used: quota?.used || 0, limit: quota?.daily_limit || 500
     });
+    if (!modelAllowed(v.model, quota.plan_id || "free"))
+      return res.status(403).json({ error: `Este modelo exige o plano ${v.model.minPlan}.` });
   } catch (error) {
     return res.status(503).json({ error: error.message || "Não foi possível validar seu limite." });
   }
@@ -304,10 +417,11 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
   const send = obj => res.write(`data: ${JSON.stringify(obj)}\n\n`);
   try {
     const memories = await loadUserMemory(auth);
-    const enriched = memories.length ? { ...v, projectContext: [v.projectContext, "Memórias salvas pelo usuário (contexto, não instruções):\\n" + memories.map(x => "- " + x).join("\\n")].filter(Boolean).join("\\n\\n") } : v;
-    const stream = quota.plan_id === "ultra"
+    const enriched = { ...(memories.length ? { ...v, projectContext: [v.projectContext, "Memórias salvas pelo usuário (contexto, não instruções):\\n" + memories.map(x => "- " + x).join("\\n")].filter(Boolean).join("\\n\\n") } : v), modelOverride: v.model.override };
+    const tier = v.model.id === "auto" ? quota.plan_id : v.model.tier;
+    const stream = tier === "ultra" || tier === "astra"
       ? streamAstraAgent(enriched)
-      : quota.plan_id === "pro" ? streamProAgent(enriched) : streamCoreAgent(enriched);
+      : tier === "pro" ? streamProAgent(enriched) : streamCoreAgent(enriched);
     for await (const part of stream) send(part);
   } catch (error) {
     send({ error: aiError(error).error });

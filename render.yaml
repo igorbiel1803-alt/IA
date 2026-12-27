@@ -32,5 +32,17 @@ services:
       - key: AI_PROVIDER
         sync: false
       # CORS: domínio do próprio site (o servidor também aceita same-origin e localhost por padrão)
+      - key: ADMIN_EMAILS
+        sync: false
+      - key: PAYMENTS_ENABLED
+        value: "false"
+      - key: PAYMENT_PROVIDER
+        sync: false
+      - key: PAYMENT_WEBHOOK_SECRET
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
       - key: ALLOWED_ORIGINS
         value: https://ia-academy-ai-core.onrender.com

@@ -73,7 +73,7 @@ function getClient(config) {
   return client;
 }
 
-function buildRequest({ messages, projectContext = "", tier = "default" }, stream) {
+function buildRequest({ messages, projectContext = "", tier = "default", modelOverride = "" }, stream) {
   const config = aiConfig(tier);
   if (tier === "astra" && !env("ASTRA_MODEL")) {
     const error = new Error("Academy Astra model is not configured.");
@@ -102,7 +102,9 @@ function buildRequest({ messages, projectContext = "", tier = "default" }, strea
       // Modelo pago principal: Gemma 4 31B;
       // se falhar/limitar, OpenRouter tenta GLM 5.3, Nemotron Ultra e o modelo rápido. O valor antigo
       // liquid/... no Render é tratado como padrão para a troca valer no deploy.
-      ...(config.provider === "openrouter" && tier !== "astra" && tier !== "pro" &&
+      ...(config.provider === "openrouter" && modelOverride
+        ? { model: modelOverride, reasoning: { exclude: true } }
+        : config.provider === "openrouter" && tier !== "astra" && tier !== "pro" &&
           (!env("OPENROUTER_MODEL") || ["openrouter/free", "liquid/lfm-3-1.7b:free"].includes(config.model))
         ? { model: "google/gemma-4-31b-it:free",
             models: ["google/gemma-4-31b-it:free", "z-ai/glm-5.3:free", "nvidia/nemotron-3-ultra-550b-a55b:free",
