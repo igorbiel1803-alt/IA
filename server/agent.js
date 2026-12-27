@@ -26,7 +26,7 @@ const PROVIDERS = [
   {
     id: "openrouter", label: "OpenRouter (modelos :free)",
     keyEnvs: ["OPENROUTER_API_KEY"], modelEnv: "OPENROUTER_MODEL",
-    defaultModel: "z-ai/glm-5.3:free", // qualidade profissional grátis; reservas abaixo se falhar
+    defaultModel: "google/gemma-4-31b-it:free", // qualidade profissional grátis; reservas abaixo se falhar
     baseURL: "https://openrouter.ai/api/v1"
   },
   {
@@ -98,14 +98,14 @@ function buildRequest({ messages, projectContext = "", tier = "default" }, strea
         ...recent.map(({ role, content }) => ({ role, content }))],
       max_tokens: longTask ? 1400 : 700,
       stream,
-      // Qualidade primeiro: GLM 5.3 free; se falhar/limitar, OpenRouter tenta
-      // Nemotron Ultra, Gemma 4 31B e por fim o modelo rápido. O valor antigo
+      // Qualidade primeiro: Gemma 4 31B free (GLM 5.3 free estava no limite nos testes);
+      // se falhar/limitar, OpenRouter tenta GLM 5.3, Nemotron Ultra e o modelo rápido. O valor antigo
       // liquid/... no Render é tratado como padrão para a troca valer no deploy.
       ...(config.provider === "openrouter" && tier !== "astra" &&
           (!env("OPENROUTER_MODEL") || ["openrouter/free", "liquid/lfm-3-1.7b:free"].includes(config.model))
-        ? { model: "z-ai/glm-5.3:free",
-            models: ["z-ai/glm-5.3:free", "nvidia/nemotron-3-ultra-550b-a55b:free",
-                     "google/gemma-4-31b-it:free", "liquid/lfm-3-1.7b:free", "openrouter/free"],
+        ? { model: "google/gemma-4-31b-it:free",
+            models: ["google/gemma-4-31b-it:free", "z-ai/glm-5.3:free", "nvidia/nemotron-3-ultra-550b-a55b:free",
+                     "liquid/lfm-3-1.7b:free", "openrouter/free"],
             reasoning: { exclude: true } }
         : {})
     }
