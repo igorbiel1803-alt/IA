@@ -1,6 +1,7 @@
 name: IA Academy CI
 on:
-  pull_request:\n    types: [opened, synchronize, reopened, ready_for_review]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 jobs:
