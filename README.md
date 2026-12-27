@@ -48,13 +48,13 @@ A chave da API deve existir somente nas variáveis de ambiente do servidor. Nunc
 
 - Cadastro, login, logout e recuperação de senha com Supabase Auth.
 - Banco Supabase conectado ao projeto `IA Academy AI` (região São Paulo).
-- Conversas e mensagens persistidas por usuário; histórico recente aparece na barra lateral.
+- Conversas e mensagens persistidas por usuário; histórico recente aparece na barra lateral.\n- Memória privada controlada pelo usuário: criar/listar/apagar registros, com até 12 itens recentes usados como contexto em novas respostas.\n- API de catálogo de planos (`GET /api/plans`) e rotas autenticadas de memória (`/api/memories`).
 - Catálogo de planos com os preços mensais definidos: Plus R$ 29,90, Pro R$ 59,90 e Ultra R$ 99,90.
 - Cota Free de **500 mensagens por dia por conta**, renovada à meia-noite no horário de Brasília. Há também proteção anti-abuso de 60 solicitações por minuto por IP.
 - A função de cota é aplicada no banco, não aceita um plano informado pelo navegador. O usuário não pode alterar seu próprio plano nem promover a própria conta a administrador.
 - O Academy Pro usa uma rota separada para Gemma 4 31B; o Academy Ultra usa a rota separada do Academy Astra.
 
-**Ainda não está concluído:** checkout e confirmação automática de pagamentos, painel administrativo e atribuição segura do primeiro administrador, limites específicos dos planos pagos, memória de longo prazo, ferramentas/agentes especializados, geração de imagens/vídeos e testes completos de ponta a ponta. Os botões dos planos ainda não cobram nem ativam assinaturas.
+**Ainda não está concluído:** checkout e confirmação automática de pagamentos, painel administrativo e atribuição segura do primeiro administrador, limites específicos dos planos pagos, painel administrativo com privilégios e bootstrap seguro, checkout e confirmação automática de pagamentos, definição final dos limites dos planos pagos, ferramentas/agentes especializados, geração de imagens/vídeos e testes completos de ponta a ponta. A memória manual já está implementada; ainda não há extração automática de fatos. Os botões dos planos ainda não cobram nem ativam assinaturas.
 
 A autenticação depende das configurações de e-mail e URLs permitidas no Supabase Auth. A publicação no Render deve ser verificada após os commits; não considerar o deploy concluído apenas porque o GitHub recebeu as alterações.
 
