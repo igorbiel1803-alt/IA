@@ -4,13 +4,24 @@ import cors from "cors";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { rateLimit } from "express-rate-limit";
-import { runCoreAgent, aiConfig } from "./agent.js";
+import { runCoreAgent, aiConfig, FREE_KEY_ENVS } from "./agent.js";
 
 const app = express();
 const port = Number(process.env.PORT || 3001);
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
-const allowedOrigins = (process.env.ALLOWED_ORIGINS || "http://localhost:5173")
-  .split(",").map(value => value.trim()).filter(Boolean);
+// Origens sempre permitidas: o próprio site no Render + dev local.
+// ALLOWED_ORIGINS (separadas por vírgula) ADICIONA origens extras, ex. um frontend em outro domínio.
+const defaultOrigins = [
+  "https://ia-academy-ai-core.onrender.com",
+  "http://localhost:5173",
+  "http://localhost:3001",
+  "http://127.0.0.1:5173",
+  "http://127.0.0.1:3001"
+];
+const allowedOrigins = [...new Set([
+  ...defaultOrigins,
+  ...(process.env.ALLOWED_ORIGINS || "").split(",").map(value => value.trim()).filter(Boolean)
+])];
 
 app.disable("x-powered-by");
 app.set("trust proxy", 1); // Render fica atrás de proxy; necessário p/ rate-limit por IP
@@ -22,12 +33,18 @@ app.use((_req, res, next) => {
   });
   next();
 });
-app.use(cors({
+app.use((req, res, next) => cors({
   origin(origin, callback) {
     if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+    // Same-origin: a tela de chat é servida por este mesmo backend, então uma
+    // requisição cuja Origin tem o mesmo host desta requisição é o próprio site
+    // (vale também se o domínio mudar). Host vem do proxy do Render (trust proxy).
+    try {
+      if (new URL(origin).host === req.get("host")) return callback(null, true);
+    } catch { /* Origin inválida cai no bloqueio abaixo */ }
     return callback(new Error("Origin not allowed by CORS"));
   }
-}));
+})(req, res, next));
 app.use(express.json({ limit: "1mb" }));
 
 const chatLimiter = rateLimit({
@@ -39,10 +56,14 @@ const chatLimiter = rateLimit({
 });
 
 app.get("/api/health", (_req, res) => {
+  const config = aiConfig();
   res.json({
     status: "online",
     service: "IA Academy AI Core",
-    aiConfigured: aiConfig().configured
+    aiConfigured: config.configured,
+    provider: config.provider,
+    providerLabel: config.providerLabel,
+    model: config.model
   });
 });
 
@@ -50,7 +71,7 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
   try {
     if (!aiConfig().configured) {
       return res.status(503).json({
-        error: "O núcleo de IA ainda não foi configurado no servidor. Falta a variável OPENAI_API_KEY no Render (Environment)."
+        error: `A IA ainda não foi configurada no servidor. Cadastre uma chave GRÁTIS no Render (Environment): ${FREE_KEY_ENVS.join(" ou ")} (recomendado: GROQ_API_KEY, chave grátis em console.groq.com > API Keys).`
       });
     }
     const { messages, projectContext = "" } = req.body ?? {};
@@ -71,17 +92,21 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
       return res.status(400).json({ error: "Contexto do projeto inválido." });
     }
     const result = await runCoreAgent({ messages, projectContext });
-    res.json({ reply: result.text, model: result.model });
+    res.json({ reply: result.text, model: result.model, provider: result.provider });
   } catch (error) {
     console.error("AI request failed:", error?.code || error?.status || error?.message || "unknown");
     if (error?.code === "AI_NOT_CONFIGURED") {
       return res.status(503).json({ error: "O núcleo de IA ainda não foi configurado no servidor." });
     }
-    if (error?.status === 401) {
-      return res.status(502).json({ error: "A chave da OpenAI configurada no servidor foi recusada. Verifique a OPENAI_API_KEY no Render." });
+    const providerLabel = aiConfig().providerLabel || "provedor de IA";
+    if (error?.status === 401 || error?.status === 403) {
+      return res.status(502).json({ error: `A chave do provedor (${providerLabel}) foi recusada. Verifique a variável de ambiente no Render.` });
     }
     if (error?.status === 429) {
-      return res.status(502).json({ error: "A OpenAI recusou por limite/cota. Verifique o saldo e os limites da conta OpenAI." });
+      return res.status(502).json({ error: `Limite grátis do provedor (${providerLabel}) atingido por agora. Aguarde alguns minutos e tente de novo.` });
+    }
+    if (error?.status === 404) {
+      return res.status(502).json({ error: `Modelo não encontrado no provedor (${providerLabel}). Verifique a variável de modelo (ex.: GROQ_MODEL) no Render.` });
     }
     res.status(500).json({ error: "Não foi possível processar a solicitação agora." });
   }
@@ -101,5 +126,5 @@ app.use((error, _req, res, _next) => {
 });
 
 app.listen(port, () => {
-  console.log(`IA Academy AI Core listening on port ${port} (aiConfigured=${aiConfig().configured})`);
+  console.log(`IA Academy AI Core listening on port ${port} (aiConfigured=${aiConfig().configured}, provider=${aiConfig().provider})`);
 });

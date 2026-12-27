@@ -12,19 +12,31 @@ Base inicial do núcleo de inteligência da plataforma IA Academy AI.
 ## Requisitos
 
 - Node.js 20 ou superior.
-- Uma chave de API válida do provedor configurado.
-- Um identificador de modelo habilitado para a conta.
+- Uma chave de API de um provedor (grátis: Groq, Gemini ou OpenRouter; pago: OpenAI).
 
 ## Executar localmente
 
 1. Instale as dependências: `npm install`
 2. Copie `.env.example` para `.env`.
-3. Configure `OPENAI_API_KEY` (obrigatória). `OPENAI_MODEL` é opcional (padrão `gpt-4o-mini`) e `ALLOWED_ORIGINS` só é preciso se o frontend ficar em outro domínio.
+3. Configure UMA chave (veja Provedores abaixo). CORS: o próprio domínio do Render (`https://ia-academy-ai-core.onrender.com`), `localhost` de desenvolvimento e requisições same-origin (a tela de chat é servida por este backend) já são aceitos por padrão; `ALLOWED_ORIGINS` (separadas por vírgula) só adiciona origens extras, ex. um frontend em outro domínio. Origens desconhecidas continuam bloqueadas (403).
+
+## Provedores de IA (grátis primeiro)
+
+Prioridade automática: **Groq → Gemini → OpenRouter → OpenAI**. Para forçar um, use `AI_PROVIDER=groq|gemini|openrouter|openai`.
+
+| Provedor | Variável da chave | Modelo (variável / padrão) | Onde pegar a chave |
+|---|---|---|---|
+| Groq (grátis, recomendado) | `GROQ_API_KEY` | `GROQ_MODEL` / `openai/gpt-oss-20b` | console.groq.com > API Keys > Create API Key |
+| Gemini (grátis) | `GEMINI_API_KEY` (ou `GOOGLE_API_KEY`) | `GEMINI_MODEL` / `gemini-3.8-flash` | Google AI Studio |
+| OpenRouter (modelos `:free`) | `OPENROUTER_API_KEY` | `OPENROUTER_MODEL` / `openrouter/free` | openrouter.ai |
+| OpenAI (pago) | `OPENAI_API_KEY` | `OPENAI_MODEL` / `gpt-4o-mini` | platform.openai.com |
+
+No Render: serviço `ia-academy-ai-core` > Environment > Add Environment Variable > nome `GROQ_API_KEY`, valor = sua chave > Save. **Nunca mande a chave no chat nem coloque no GitHub/código.** Limites grátis têm rate limit e podem mudar; modelos grátis também podem ser desligados (ex.: `llama-3.3-70b-versatile` saiu do tier grátis do Groq em ago/2026) — nesse caso troque a variável de modelo.
 4. Inicie: `npm run dev`
 
 ## Endpoints
 
-- `GET /api/health`: verifica o estado do serviço.
+- `GET /api/health`: estado do serviço, `aiConfigured`, `provider` e `model` (sem expor a chave).
 - `POST /api/chat`: recebe `{ "messages": [{ "role": "user", "content": "..." }] }` e retorna `{ "reply": "..." }`.
 
 ## Segurança
@@ -33,4 +45,4 @@ A chave da API deve existir somente nas variáveis de ambiente do servidor. Nunc
 
 ## Estado atual
 
-Backend + tela de chat funcionais; a IA só responde com uma `OPENAI_API_KEY` válida configurada no servidor (no Render: serviço > Environment > Add Environment Variable). Sem a chave, o servidor sobe, `/api/health` mostra `aiConfigured: false` e `/api/chat` retorna 503 explicando a falta — nenhuma resposta é simulada. Memória persistente por projeto, autenticação, limites por usuário, ferramentas e agentes especializados ainda precisam ser implementados e testados.
+Backend + tela de chat funcionais; a IA responde com uma chave válida de Groq/Gemini/OpenRouter (grátis) ou OpenAI configurada no servidor. Sem nenhuma chave, o servidor sobe, `/api/health` mostra `aiConfigured: false` e `/api/chat` retorna 503 explicando quais variáveis cadastrar — nenhuma resposta é simulada. Memória persistente por projeto, autenticação, limites por usuário, ferramentas e agentes especializados ainda precisam ser implementados e testados.

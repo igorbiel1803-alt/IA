@@ -1,36 +1,75 @@
-import { test, before, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 
-let proc; const base = "http://127.0.0.1:3199";
-before(async () => {
-  const env = { ...process.env, PORT: "3199" };
-  delete env.OPENAI_API_KEY; delete env.OPENAI_MODEL;
-  proc = spawn("node", ["server/index.js"], { env, stdio: "ignore" });
+const KEY_ENVS = ["GROQ_API_KEY","GROQ_MODEL","GEMINI_API_KEY","GOOGLE_API_KEY","GEMINI_MODEL",
+  "OPENROUTER_API_KEY","OPENROUTER_MODEL","OPENAI_API_KEY","OPENAI_MODEL","AI_PROVIDER"];
+let port = 3199;
+async function startServer(extraEnv = {}) {
+  const p = ++port; const base = `http://127.0.0.1:${p}`;
+  const env = { ...process.env, PORT: String(p) };
+  for (const k of KEY_ENVS) delete env[k];
+  Object.assign(env, extraEnv);
+  const proc = spawn("node", ["server/index.js"], { env, stdio: "ignore" });
   for (let i = 0; i < 50; i++) {
-    try { if ((await fetch(base + "/api/health")).ok) return; } catch {}
+    try { if ((await fetch(base + "/api/health")).ok) return { proc, base }; } catch {}
     await new Promise(r => setTimeout(r, 200));
   }
-  throw new Error("server did not start without OPENAI_API_KEY");
-});
-after(() => proc?.kill());
+  proc.kill(); throw new Error("server did not start");
+}
 
-test("health sobe sem chave e avisa aiConfigured=false", async () => {
-  const h = await (await fetch(base + "/api/health")).json();
-  assert.equal(h.status, "online"); assert.equal(h.aiConfigured, false);
+test("sem chave: sobe, health aiConfigured=false provider=null, chat 503 citando chaves grátis", async () => {
+  const { proc, base } = await startServer();
+  try {
+    const h = await (await fetch(base + "/api/health")).json();
+    assert.equal(h.status, "online"); assert.equal(h.aiConfigured, false); assert.equal(h.provider, null);
+    const r = await fetch(base + "/api/chat", { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: [{ role: "user", content: "oi" }] }) });
+    assert.equal(r.status, 503);
+    const err = (await r.json()).error;
+    assert.match(err, /GROQ_API_KEY/); assert.match(err, /GEMINI_API_KEY/); assert.match(err, /OPENROUTER_API_KEY/);
+    const html = await (await fetch(base + "/")).text();
+    assert.match(html, /IA Academy AI/); assert.match(html, /Nova conversa/);
+    assert.equal((await fetch(base + "/api/inexistente")).status, 404);
+  } finally { proc.kill(); }
 });
-test("chat sem chave retorna 503 claro, sem simular IA", async () => {
-  const r = await fetch(base + "/api/chat", { method: "POST",
-    headers: { "Content-Type": "application/json" },
+
+test("chave dummy Groq: health provider=groq sem expor chave", async () => {
+  const { proc, base } = await startServer({ GROQ_API_KEY: "dummy-test-key" });
+  try {
+    const h = await (await fetch(base + "/api/health")).json();
+    assert.equal(h.aiConfigured, true); assert.equal(h.provider, "groq");
+    assert.equal(h.model, "openai/gpt-oss-20b");
+    assert.ok(!JSON.stringify(h).includes("dummy-test-key"));
+  } finally { proc.kill(); }
+});
+
+test("prioridade grátis e AI_PROVIDER forçando Gemini", async () => {
+  const a = await startServer({ OPENAI_API_KEY: "dummy", GEMINI_API_KEY: "dummy" });
+  try {
+    const h = await (await fetch(a.base + "/api/health")).json();
+    assert.equal(h.provider, "gemini");
+  } finally { a.proc.kill(); }
+  const b = await startServer({ GROQ_API_KEY: "dummy", OPENROUTER_API_KEY: "dummy", AI_PROVIDER: "openrouter" });
+  try {
+    const h = await (await fetch(b.base + "/api/health")).json();
+    assert.equal(h.provider, "openrouter"); assert.equal(h.model, "openrouter/free");
+  } finally { b.proc.kill(); }
+});
+
+test("CORS: origem do site no Render e same-origin permitidas, origem estranha bloqueada", async () => {
+  const { proc, base } = await startServer();
+  const post = origin => fetch(base + "/api/chat", { method: "POST",
+    headers: { "Content-Type": "application/json", Origin: origin },
     body: JSON.stringify({ messages: [{ role: "user", content: "oi" }] }) });
-  assert.equal(r.status, 503);
-  assert.match((await r.json()).error, /OPENAI_API_KEY/);
-});
-test("frontend de chat é servido na raiz", async () => {
-  const html = await (await fetch(base + "/")).text();
-  assert.match(html, /IA Academy AI/); assert.match(html, /Nova conversa/);
-});
-test("rota api desconhecida retorna 404 json", async () => {
-  const r = await fetch(base + "/api/inexistente");
-  assert.equal(r.status, 404);
+  try {
+    // Sem chave, o esperado é 503 (falta chave) — nunca 403 de CORS para o próprio site.
+    assert.equal((await post("https://ia-academy-ai-core.onrender.com")).status, 503);
+    assert.equal((await post(base)).status, 503); // same-origin
+    assert.equal((await post("http://localhost:5173")).status, 503);
+    const blocked = await post("https://site-estranho.example.com");
+    assert.equal(blocked.status, 403);
+    assert.match((await blocked.json()).error, /Origem não permitida/);
+  } finally { proc.kill(); }
 });

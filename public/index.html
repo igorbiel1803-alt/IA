@@ -32,8 +32,8 @@ statusEl=document.getElementById('status');
 let history=[];
 function add(role,text){const d=document.createElement('div');d.className='msg '+role;d.textContent=text;chat.appendChild(d);chat.scrollTop=chat.scrollHeight;return d;}
 fetch('/api/health').then(r=>r.json()).then(h=>{
-  statusEl.textContent=h.aiConfigured?'IA conectada':'IA ainda não configurada no servidor';
-  if(!h.aiConfigured)add('error','O servidor está online, mas falta configurar a OPENAI_API_KEY no Render para a IA responder.');
+  statusEl.textContent=h.aiConfigured?('IA conectada · '+(h.providerLabel||h.provider||'')):'IA ainda não configurada no servidor';
+  if(!h.aiConfigured)add('error','O servidor está online, mas falta cadastrar uma chave grátis no Render (GROQ_API_KEY) para a IA responder.');
 }).catch(()=>{statusEl.textContent='sem conexão com o servidor';});
 document.getElementById('new').onclick=()=>{history=[];chat.innerHTML='';input.focus();};
 form.onsubmit=async e=>{

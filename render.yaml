@@ -9,9 +9,28 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      # Chave GRÁTIS recomendada (console.groq.com > API Keys). Valor só no Render, nunca no GitHub.
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-20b
+      # Alternativas grátis (opcionais)
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.8-flash
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: OPENROUTER_MODEL
+        value: openrouter/free
+      # OpenAI continua como opção paga (opcional)
       - key: OPENAI_API_KEY
         sync: false
       - key: OPENAI_MODEL
         value: gpt-4o-mini
-      - key: ALLOWED_ORIGINS
+      # Opcional: groq | gemini | openrouter | openai (força o provedor)
+      - key: AI_PROVIDER
         sync: false
+      # CORS: domínio do próprio site (o servidor também aceita same-origin e localhost por padrão)
+      - key: ALLOWED_ORIGINS
+        value: https://ia-academy-ai-core.onrender.com
