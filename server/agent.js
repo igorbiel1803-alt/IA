@@ -41,8 +41,9 @@ export const FREE_KEY_ENVS = ["GROQ_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_
 
 function env(name) { return (process.env[name] || "").trim(); }
 
-export function aiConfig() {
-  const forced = env("AI_PROVIDER").toLowerCase();
+export function aiConfig(tier = "default") {
+  const isAstra = tier === "astra";
+  const forced = (isAstra ? env("ASTRA_PROVIDER") : env("AI_PROVIDER")).toLowerCase();
   const ordered = forced
     ? PROVIDERS.filter(p => p.id === forced)
     : PROVIDERS;
@@ -51,7 +52,7 @@ export function aiConfig() {
     if (apiKey) {
       return {
         configured: true, provider: p.id, providerLabel: p.label,
-        model: env(p.modelEnv) || p.defaultModel,
+        model: (isAstra ? env("ASTRA_MODEL") : env(p.modelEnv)) || p.defaultModel,
         apiKey, baseURL: p.baseURL
       };
     }
@@ -69,8 +70,13 @@ function getClient(config) {
   return client;
 }
 
-function buildRequest({ messages, projectContext = "" }, stream) {
-  const config = aiConfig();
+function buildRequest({ messages, projectContext = "", tier = "default" }, stream) {
+  const config = aiConfig(tier);
+  if (tier === "astra" && !env("ASTRA_MODEL")) {
+    const error = new Error("Academy Astra model is not configured.");
+    error.code = "ASTRA_NOT_CONFIGURED";
+    throw error;
+  }
   if (!config.configured) {
     const error = new Error("No AI provider API key configured.");
     error.code = "AI_NOT_CONFIGURED";
@@ -110,6 +116,31 @@ export async function runCoreAgent(input) {
 // Gera trechos conforme o modelo responde (streaming), p/ a tela mostrar na hora.
 export async function* streamCoreAgent(input) {
   const { config, params } = buildRequest(input, true);
+  const stream = await getClient(config).chat.completions.create(params);
+  let model = config.model;
+  for await (const chunk of stream) {
+    if (chunk.model) model = chunk.model;
+    const delta = chunk.choices?.[0]?.delta?.content;
+    if (delta) yield { delta, model, provider: config.provider };
+  }
+  yield { done: true, model, provider: config.provider };
+}
+
+
+// Academy Astra uses a separately configured model and provider key.
+// It is intentionally not exposed as a public tier until authenticated subscriptions exist.
+export async function runAstraAgent(input) {
+  const { config, params } = buildRequest({ ...input, tier: "astra" }, false);
+  const response = await getClient(config).chat.completions.create(params);
+  return {
+    text: response.choices?.[0]?.message?.content || "Não consegui gerar uma resposta. Tente novamente.",
+    model: response.model || config.model,
+    provider: config.provider
+  };
+}
+
+export async function* streamAstraAgent(input) {
+  const { config, params } = buildRequest({ ...input, tier: "astra" }, true);
   const stream = await getClient(config).chat.completions.create(params);
   let model = config.model;
   for await (const chunk of stream) {
