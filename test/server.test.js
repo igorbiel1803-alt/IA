@@ -83,3 +83,17 @@ test("stream sem sessão: exige autenticação sem travar", async () => {
     assert.match((await r.json()).error, /Entre na sua conta/);
   } finally { proc.kill(); }
 });
+
+test("rotas de memória exigem sessão autenticada", async () => {
+  const { proc, base } = await startServer();
+  try {
+    const list = await fetch(base + "/api/memories");
+    assert.equal(list.status, 401);
+    const create = await fetch(base + "/api/memories", { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content: "Preferência de teste" }) });
+    assert.equal(create.status, 401);
+    const remove = await fetch(base + "/api/memories/00000000-0000-0000-0000-000000000000", { method: "DELETE" });
+    assert.equal(remove.status, 401);
+  } finally { proc.kill(); }
+});
