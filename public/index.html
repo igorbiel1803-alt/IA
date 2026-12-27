@@ -61,6 +61,24 @@ textarea::placeholder{color:#788297}
 .send:hover{filter:brightness(1.12);transform:translateY(-1px)}.send:disabled{opacity:.45;cursor:not-allowed}
 .footnote{text-align:center;color:#687286;font-size:10px;margin:9px auto 0}
 .hidden{display:none!important}
+.model-btn{border:1px solid var(--line);background:#151a29;color:#fff;border-radius:999px;padding:8px 13px;font-size:12px;font-weight:650;white-space:nowrap}
+.sheet-wrap{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center}
+.sheet{width:min(100%,560px);max-height:88dvh;overflow-y:auto;background:#171a26;border:1px solid var(--line);border-bottom:0;border-radius:22px 22px 0 0;padding:10px 18px 26px;box-shadow:0 -20px 60px rgba(0,0,0,.5)}
+.sheet-handle{width:42px;height:5px;border-radius:99px;background:#3a4055;margin:2px auto 14px}
+.sheet h2{font-size:19px;margin:0 0 6px}
+.sheet-sub{color:var(--muted);font-size:12px;margin-bottom:12px}
+.model-row{width:100%;display:flex;align-items:center;gap:10px;text-align:left;border:0;background:transparent;color:var(--text);padding:14px 6px;border-bottom:1px solid rgba(255,255,255,.06);border-radius:10px}
+.model-row:hover{background:#1d2130}
+.model-row .m-name{font-size:15px;font-weight:700;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.model-row .m-desc{color:var(--muted);font-size:12px;margin-top:3px;line-height:1.45}
+.model-row .m-check{margin-left:auto;color:#4da3ff;font-size:20px;font-weight:800;flex:0 0 auto}
+.badge{font-size:10px;font-weight:800;letter-spacing:.4px;padding:3px 8px;border-radius:99px;background:#2a2f45;color:#c9d2ff;text-transform:uppercase}
+.badge.plus{background:#24365e;color:#a9c6ff}.badge.pro{background:#3b2d63;color:#d3c2ff}.badge.ultra{background:#5a3a12;color:#ffd9a0}.badge.free{background:#173d2c;color:#9fe8c3}
+.sheet-row{width:100%;display:flex;align-items:center;justify-content:space-between;border:0;background:transparent;color:var(--text);padding:16px 6px;font-size:14px;font-weight:650;border-bottom:1px solid rgba(255,255,255,.06)}
+.sheet-row span:last-child{color:var(--muted);font-weight:500}
+.effort-opts{display:flex;gap:8px;padding:10px 6px 4px}
+.effort-opts button{flex:1;border:1px solid var(--line);background:#121624;color:#c8cddd;border-radius:11px;padding:11px 4px;font-size:12px;font-weight:700}
+.effort-opts button.sel{border-color:#4da3ff;color:#fff;background:rgba(77,163,255,.14)}
 .auth-gate{position:fixed;inset:0;z-index:100;background:rgba(5,7,13,.88);backdrop-filter:blur(14px);display:grid;place-items:center;padding:18px}
 .auth-box{width:min(100%,410px);border:1px solid #343b50;background:linear-gradient(150deg,#191e2e,#101521);border-radius:18px;padding:25px;box-shadow:0 25px 80px rgba(0,0,0,.5)}
 .auth-box h2{font-size:23px;margin:0 0 8px}.auth-box p{color:var(--muted);font-size:12px;line-height:1.6;margin:0 0 18px}
@@ -91,7 +109,7 @@ textarea::placeholder{color:#788297}
   <div class="side-bottom"><button class="plan-open" id="openPlans" type="button"><span class="nav-icon">✦</span><span>Planos e recursos avançados</span></button><div class="plan-card"><div class="plan-title">Seu espaço de criação</div><div class="plan-desc">Explore ideias, desenvolva projetos e transforme conceitos em conteúdo.</div><span class="plan-link">IA Academy AI</span></div></div>
 </aside>
 <section class="main">
-<header class="topbar"><div class="top-left"><button class="mobile-menu" id="mobileMenu" type="button" aria-label="Abrir menu" aria-expanded="false" aria-controls="sidebar">☰</button><div class="mobile-brand">IA Academy AI</div><select id="modelSelect" class="model-pill" aria-label="Selecionar modelo" style="background:#151a29;color:#fff;border:1px solid var(--line)"><option value="auto">Automático (recomendado)</option><option value="glm-5-3-free">GLM 5.3 grátis</option><option value="gemma-4-31b">🔒 Gemma 4 31B (plano Pro)</option></select></div><button class="top-plans" id="openPlansTop" type="button">Planos</button><div class="account-tools"><span class="account-email" id="accountEmail"></span><button class="logout" id="logout" type="button">Sair</button><div class="status"><span class="dot" id="dot"></span><span id="status">Conectando…</span></div></div></header>
+<header class="topbar"><div class="top-left"><button class="mobile-menu" id="mobileMenu" type="button" aria-label="Abrir menu" aria-expanded="false" aria-controls="sidebar">☰</button><div class="mobile-brand">IA Academy AI</div><button class="model-btn" id="modelBtn" type="button" aria-haspopup="dialog">Automático ▾</button><select id="modelSelect" class="hidden" aria-label="Selecionar modelo"><option value="auto">Automático (recomendado)</option><option value="glm-5-3-free">GLM 5.3 grátis</option><option value="gemma-4-31b">🔒 Gemma 4 31B (plano Pro)</option></select></div><button class="top-plans" id="openPlansTop" type="button">Planos</button><div class="account-tools"><span class="account-email" id="accountEmail"></span><button class="logout" id="logout" type="button">Sair</button><div class="status"><span class="dot" id="dot"></span><span id="status">Conectando…</span></div></div></header>
 <main class="content">
   <section class="welcome" id="welcome"><div class="eyebrow">Seu laboratório de ideias</div><h1>O que vamos <span class="gradient">criar hoje?</span></h1><p class="subtitle">Um espaço para pensar, escrever, planejar e transformar suas ideias em projetos reais.</p></section>
   <section class="cards" id="cards">
@@ -120,6 +138,21 @@ textarea::placeholder{color:#788297}
 </main>
 <div class="composer-wrap"><form class="composer" id="form"><textarea id="input" rows="1" placeholder="Pergunte alguma coisa à IA Academy…" maxlength="12000" required></textarea><button class="send" id="send" type="submit" aria-label="Enviar mensagem">↑</button></form><div class="footnote">A IA pode cometer erros. Confira informações importantes.</div></div>
 </section>
+</div>
+<div class="sheet-wrap hidden" id="modelSheetWrap" role="dialog" aria-modal="true" aria-label="Escolher modelo">
+ <div class="sheet" id="modelSheet">
+  <div class="sheet-handle"></div>
+  <h2>Modelo</h2>
+  <div class="sheet-sub">Escolha o modelo da IA Academy. Modelos com selo são dos planos pagos.</div>
+  <div id="modelList"></div>
+  <button class="sheet-row" id="moreModels" type="button"><span>Mais modelos</span><span>›</span></button>
+  <button class="sheet-row" id="effortRow" type="button"><span>Esforço</span><span id="effortValue">Equilibrado ›</span></button>
+  <div class="effort-opts hidden" id="effortOpts">
+   <button type="button" data-effort="rapido">Rápido</button>
+   <button type="button" data-effort="equilibrado">Equilibrado</button>
+   <button type="button" data-effort="profundo">Profundo</button>
+  </div>
+ </div>
 </div>
 <div class="auth-gate hidden" id="authGate">
   <form class="auth-box" id="authForm">
@@ -283,9 +316,54 @@ document.querySelectorAll('[data-plan-id]').forEach(b=>b.addEventListener('click
  finally{b.disabled=false;b.textContent=label;}
 }));
 let userPlan='free';const PLAN_RANK={free:0,plus:1,pro:2,ultra:3};
-function applyModelLocks(){document.querySelectorAll('#modelSelect option').forEach(o=>{const need=o.dataset.minPlan||'free';o.disabled=(PLAN_RANK[userPlan]??0)<(PLAN_RANK[need]??0);});}
-fetch('/api/models').then(r=>r.json()).then(d=>{const sel=document.getElementById('modelSelect');sel.innerHTML='';(d.models||[]).forEach(m=>{const o=document.createElement('option');o.value=m.id;o.dataset.minPlan=m.minPlan;o.textContent=m.label+(m.minPlan!=='free'?' · plano '+m.minPlan:'');sel.appendChild(o);});applyModelLocks();}).catch(()=>{});
-document.getElementById('modelSelect').addEventListener('change',e=>{const o=e.target.selectedOptions[0];if(o&&o.disabled){e.target.value='auto';openPlans();document.getElementById('planNotice').textContent='🔒 Esse modelo é de plano pago. Veja os planos para liberar.';}});
+const PLAN_BADGE={free:'Grátis',plus:'Plus',pro:'Pro',ultra:'Ultra'};
+let catalog=[];let showAllModels=false;let effort=localStorage.getItem('academy-effort')||'equilibrado';
+const FALLBACK_MODELS=[
+ {id:'auto',label:'Automático',description:'Escolhe o melhor modelo do seu plano',minPlan:'free'},
+ {id:'glm-5-3-free',label:'GLM 5.3',description:'Forte para texto e código, grátis',minPlan:'free'},
+ {id:'fast-free',label:'Academy Rápido',description:'Respostas rápidas para o dia a dia',minPlan:'free'},
+ {id:'gemma-4-31b',label:'Gemma 4 31B',description:'Qualidade profissional, modelo pago',minPlan:'pro'},
+ {id:'nemotron-ultra-free',label:'Nemotron 3 Ultra',description:'Raciocínio ampliado para tarefas longas',minPlan:'plus'},
+ {id:'academy-astra',label:'Academy Astra',description:'O mais avançado da Academy',minPlan:'ultra'}];
+function cleanLabel(m){return m.label.replace(/^🔒\s*/,'').replace(/\s*\(plano \w+\)$/,'').replace(/\s*\(\w+\)$/,'').replace(/ grátis$/,'');}
+function applyModelLocks(){renderModelSheet();}
+function currentModel(){return document.getElementById('modelSelect').value||'auto';}
+function renderModelSheet(){
+ const sel=document.getElementById('modelSelect');
+ const list=catalog.length?catalog:FALLBACK_MODELS;
+ if(!sel.options.length){list.forEach(m=>{const o=document.createElement('option');o.value=m.id;o.textContent=cleanLabel(m);sel.appendChild(o);});}
+ const cur=list.find(m=>m.id===currentModel())||list[0];
+ document.getElementById('modelBtn').textContent=cleanLabel(cur)+' ▾';
+ const box=document.getElementById('modelList');box.innerHTML='';
+ const visible=showAllModels?list:list.slice(0,4);
+ visible.forEach(m=>{
+  const locked=(PLAN_RANK[userPlan]??0)<(PLAN_RANK[m.minPlan]??0);
+  const b=document.createElement('button');b.type='button';b.className='model-row';b.dataset.modelId=m.id;
+  const left=document.createElement('span');
+  const name=document.createElement('span');name.className='m-name';name.textContent=(locked?'🔒 ':'')+cleanLabel(m);
+  const badge=document.createElement('span');badge.className='badge '+m.minPlan;badge.textContent=PLAN_BADGE[m.minPlan]||m.minPlan;name.appendChild(badge);
+  const desc=document.createElement('div');desc.className='m-desc';desc.textContent=m.description||'';
+  left.append(name,desc);b.appendChild(left);
+  if(m.id===currentModel()){const c=document.createElement('span');c.className='m-check';c.textContent='✓';b.appendChild(c);}
+  b.onclick=()=>{
+   if(locked){closeModelSheet();openPlans();document.getElementById('planNotice').textContent='🔒 '+cleanLabel(m)+' é do plano '+(PLAN_BADGE[m.minPlan]||m.minPlan)+'. Veja os planos para liberar. Nenhuma cobrança foi feita.';return;}
+   sel.value=m.id;renderModelSheet();closeModelSheet();
+  };
+  box.appendChild(b);
+ });
+ document.getElementById('moreModels').classList.toggle('hidden',showAllModels||list.length<=4);
+ document.querySelectorAll('[data-effort]').forEach(b=>b.classList.toggle('sel',b.dataset.effort===effort));
+ document.getElementById('effortValue').textContent=({rapido:'Rápido',equilibrado:'Equilibrado',profundo:'Profundo'}[effort]||'Equilibrado')+' ›';
+}
+function openModelSheet(){renderModelSheet();document.getElementById('modelSheetWrap').classList.remove('hidden');}
+function closeModelSheet(){document.getElementById('modelSheetWrap').classList.add('hidden');}
+document.getElementById('modelBtn').onclick=openModelSheet;
+document.getElementById('modelSheetWrap').addEventListener('click',e=>{if(e.target.id==='modelSheetWrap')closeModelSheet();});
+document.getElementById('moreModels').onclick=()=>{showAllModels=true;renderModelSheet();};
+document.getElementById('effortRow').onclick=()=>document.getElementById('effortOpts').classList.toggle('hidden');
+document.querySelectorAll('[data-effort]').forEach(b=>b.onclick=()=>{effort=b.dataset.effort;localStorage.setItem('academy-effort',effort);renderModelSheet();});
+fetch('/api/models').then(r=>r.json()).then(d=>{if(d.models?.length){catalog=d.models;const sel=document.getElementById('modelSelect');const keep=sel.value;sel.innerHTML='';catalog.forEach(m=>{const o=document.createElement('option');o.value=m.id;o.textContent=cleanLabel(m);sel.appendChild(o);});sel.value=catalog.some(m=>m.id===keep)?keep:'auto';}renderModelSheet();}).catch(()=>renderModelSheet());
+renderModelSheet();
 async function checkAdmin(){try{const me=await fetch('/api/me',{headers:await authHeaders()});if(me.ok){userPlan=(await me.json()).plan||'free';applyModelLocks();}}catch(e){}try{const r=await fetch('/api/admin/overview',{headers:await authHeaders()});if(r.ok){document.getElementById('navAdmin').classList.remove('hidden');window._adminData=await r.json();}}catch(e){}}
 document.getElementById('navAdmin').onclick=()=>{welcome.classList.add('hidden');cards.classList.add('hidden');chat.classList.add('hidden');plansView.classList.add('hidden');projectsView.classList.add('hidden');memoryView.classList.add('hidden');document.getElementById('adminView').classList.remove('hidden');document.querySelector('.composer-wrap').classList.add('hidden');sidebar.classList.remove('open');document.getElementById('adminNotice').textContent='Acesso administrativo confirmado pelo servidor.';document.getElementById('adminData').textContent=JSON.stringify(window._adminData||{},null,2);};
 document.getElementById('backFromAdmin').onclick=()=>{document.getElementById('adminView').classList.add('hidden');document.querySelector('.composer-wrap').classList.remove('hidden');showChat();};
@@ -297,7 +375,7 @@ input.addEventListener('input',()=>{input.style.height='auto';input.style.height
 input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();form.requestSubmit();}});
 form.onsubmit=async e=>{
  e.preventDefault();const text=input.value.trim();if(!text)return;
- welcome.classList.add('hidden');cards.classList.add('hidden');input.value='';input.style.height='auto';add('user',text);history.push({role:'user',content:text});send.disabled=true;try{await persistMessage('user',text);}catch(saveError){add('error','A conversa não pôde ser salva no histórico: '+saveError.message);}const wait=add('assistant','Preparando resposta…');const payload=JSON.stringify({messages:history.slice(-12),projectContext:activeProjectContext,modelId:document.getElementById('modelSelect').value});
+ welcome.classList.add('hidden');cards.classList.add('hidden');input.value='';input.style.height='auto';add('user',text);history.push({role:'user',content:text});send.disabled=true;try{await persistMessage('user',text);}catch(saveError){add('error','A conversa não pôde ser salva no histórico: '+saveError.message);}const wait=add('assistant','Preparando resposta…');const payload=JSON.stringify({messages:history.slice(-12),projectContext:activeProjectContext,modelId:document.getElementById('modelSelect').value,effort});
  try{let reply='';try{const r=await fetch('/api/chat/stream',{method:'POST',headers:await authHeaders(),body:payload});if(!r.ok||!r.body)throw new Error(((await r.json().catch(()=>({}))).error)||('Erro '+r.status));const reader=r.body.getReader(),dec=new TextDecoder();let buf='';while(true){const {done,value}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});const parts=buf.split('\n\n');buf=parts.pop();for(const part of parts){if(!part.startsWith('data:'))continue;const data=JSON.parse(part.slice(5));if(data.error)throw new Error(data.error);if(data.delta){reply+=data.delta;wait.textContent=reply;chat.scrollTop=chat.scrollHeight;}}}if(!reply)throw new Error('Resposta vazia');}catch(streamErr){if(reply)throw streamErr;const r=await fetch('/api/chat',{method:'POST',headers:await authHeaders(),body:payload});const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||streamErr.message);reply=data.reply;wait.textContent=reply;}history.push({role:'assistant',content:reply});try{await persistMessage('assistant',reply);}catch(saveError){add('error','A resposta foi gerada, mas não pôde ser salva no histórico.');}}
  catch(err){wait.className='msg error';wait.textContent='Não foi possível concluir: '+err.message;history.pop();}
  send.disabled=false;input.focus();

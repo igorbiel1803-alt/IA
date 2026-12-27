@@ -66,12 +66,12 @@ export const PLAN_CATALOG = [
 const PLAN_RANK = { free: 0, plus: 1, pro: 2, ultra: 3 };
 // Somente modelos desta lista podem ser pedidos pelo navegador; o plano é conferido no servidor.
 const MODEL_CATALOG = [
-  { id: "auto", label: "Automático (recomendado)", minPlan: "free", tier: "default", override: "" },
-  { id: "glm-5-3-free", label: "GLM 5.3 grátis", minPlan: "free", tier: "default", override: "z-ai/glm-5.3:free" },
-  { id: "nemotron-ultra-free", label: "Nemotron 3 Ultra grátis", minPlan: "plus", tier: "default", override: "nvidia/nemotron-3-ultra-550b-a55b:free" },
-  { id: "fast-free", label: "Rápido grátis", minPlan: "free", tier: "default", override: "liquid/lfm-3-1.7b:free" },
-  { id: "gemma-4-31b", label: "🔒 Gemma 4 31B (plano Pro)", minPlan: "pro", tier: "pro", override: "" },
-  { id: "academy-astra", label: "Academy Astra (Ultra)", minPlan: "ultra", tier: "astra", override: "" }
+  { id: "auto", description: "Escolhe o melhor modelo do seu plano", label: "Automático (recomendado)", minPlan: "free", tier: "default", override: "" },
+  { id: "glm-5-3-free", description: "Forte para texto e código, grátis", label: "GLM 5.3 grátis", minPlan: "free", tier: "default", override: "z-ai/glm-5.3:free" },
+  { id: "nemotron-ultra-free", description: "Raciocínio ampliado para tarefas longas", label: "Nemotron 3 Ultra grátis", minPlan: "plus", tier: "default", override: "nvidia/nemotron-3-ultra-550b-a55b:free" },
+  { id: "fast-free", description: "Respostas rápidas para o dia a dia", label: "Rápido grátis", minPlan: "free", tier: "default", override: "liquid/lfm-3-1.7b:free" },
+  { id: "gemma-4-31b", description: "Qualidade profissional, modelo pago", label: "🔒 Gemma 4 31B (plano Pro)", minPlan: "pro", tier: "pro", override: "" },
+  { id: "academy-astra", description: "O mais avançado da Academy", label: "Academy Astra (Ultra)", minPlan: "ultra", tier: "astra", override: "" }
 ];
 function selectedModel(id) {
   if (id === undefined || id === null || id === "") return MODEL_CATALOG[0];
@@ -241,7 +241,7 @@ app.delete("/api/memories/:id", async (req, res) => {
 
 
 app.get("/api/models", (_req, res) => {
-  res.json({ models: MODEL_CATALOG.map(({ id, label, minPlan }) => ({ id, label, minPlan })) });
+  res.json({ models: MODEL_CATALOG.map(({ id, label, description, minPlan }) => ({ id, label, description, minPlan })) });
 });
 
 app.get("/api/me", async (req, res) => {
@@ -262,7 +262,7 @@ app.get("/api/admin/overview", async (req, res) => {
     astraConfigured: Boolean(process.env.ASTRA_MODEL && aiConfig("astra").configured),
     paymentsEnabled: process.env.PAYMENTS_ENABLED === "true",
     plans: PLAN_CATALOG,
-    models: MODEL_CATALOG.map(({ id, label, minPlan }) => ({ id, label, minPlan }))
+    models: MODEL_CATALOG.map(({ id, label, description, minPlan }) => ({ id, label, description, minPlan }))
   });
 });
 
@@ -332,7 +332,7 @@ app.get("/api/health", (_req, res) => {
 
 
 function validateChat(body) {
-  const { messages, projectContext = "", modelId = "auto" } = body ?? {};
+  const { messages, projectContext = "", modelId = "auto", effort = "equilibrado" } = body ?? {};
   if (!Array.isArray(messages) || messages.length === 0 || messages.length > 30)
     return { status: 400, error: "Envie entre 1 e 30 mensagens." };
   const valid = messages.every(m => m && ["user","assistant"].includes(m.role) &&
@@ -342,7 +342,7 @@ function validateChat(body) {
     return { status: 400, error: "Contexto do projeto inválido." };
   const model = selectedModel(modelId);
   if (!model) return { status: 400, error: "Modelo inválido." };
-  return { messages: messages.slice(-12), projectContext, model };
+  return { messages: messages.slice(-12), projectContext, model, effort: ["rapido","equilibrado","profundo"].includes(effort) ? effort : "equilibrado" };
 }
 function aiError(error) {
   console.error("AI request failed:", error?.code || error?.status || error?.message || "unknown");

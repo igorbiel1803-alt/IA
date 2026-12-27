@@ -73,7 +73,7 @@ function getClient(config) {
   return client;
 }
 
-function buildRequest({ messages, projectContext = "", tier = "default", modelOverride = "" }, stream) {
+function buildRequest({ messages, projectContext = "", tier = "default", modelOverride = "", effort = "equilibrado" }, stream) {
   const config = aiConfig(tier);
   if (tier === "astra" && !env("ASTRA_MODEL")) {
     const error = new Error("Academy Astra model is not configured.");
@@ -97,7 +97,7 @@ function buildRequest({ messages, projectContext = "", tier = "default", modelOv
       model: config.model,
       messages: [{ role: "system", content: system },
         ...recent.map(({ role, content }) => ({ role, content }))],
-      max_tokens: longTask ? 1400 : 700,
+      max_tokens: effort === "rapido" ? 400 : effort === "profundo" ? 1800 : (longTask ? 1400 : 700),
       stream,
       // Grátis de entrada: GLM 5.3 free, com Nemotron e rápido de reserva.
       // Gemma 4 31B só no tier pago Pro (trava por plano no servidor).
