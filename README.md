@@ -44,17 +44,31 @@ No Render: serviço `ia-academy-ai-core` > Environment > Add Environment Variabl
 
 A chave da API deve existir somente nas variáveis de ambiente do servidor. Nunca coloque segredos no frontend, no GitHub ou em arquivos enviados ao navegador.
 
-## Estado atual
+## Estado atual (implementado no código; publicação e fluxo real ainda precisam de teste)
 
-Backend + tela de chat funcionais; a IA responde com uma chave válida de Groq/Gemini/OpenRouter (grátis) ou OpenAI configurada no servidor. Sem nenhuma chave, o servidor sobe, `/api/health` mostra `aiConfigured: false` e `/api/chat` retorna 503 explicando quais variáveis cadastrar — nenhuma resposta é simulada. Memória persistente por projeto, autenticação, limites por usuário, ferramentas e agentes especializados ainda precisam ser implementados e testados.
+- Cadastro, login, logout e recuperação de senha com Supabase Auth.
+- Banco Supabase conectado ao projeto `IA Academy AI` (região São Paulo).
+- Conversas e mensagens persistidas por usuário; histórico recente aparece na barra lateral.
+- Catálogo de planos com os preços mensais definidos: Plus R$ 29,90, Pro R$ 59,90 e Ultra R$ 99,90.
+- Cota Free de **500 mensagens por dia por conta**, renovada à meia-noite no horário de Brasília. Há também proteção anti-abuso de 60 solicitações por minuto por IP.
+- A função de cota é aplicada no banco, não aceita um plano informado pelo navegador. O usuário não pode alterar seu próprio plano nem promover a própria conta a administrador.
+- O Academy Pro usa uma rota separada para Gemma 4 31B; o Academy Ultra usa a rota separada do Academy Astra.
+
+**Ainda não está concluído:** checkout e confirmação automática de pagamentos, painel administrativo e atribuição segura do primeiro administrador, limites específicos dos planos pagos, memória de longo prazo, ferramentas/agentes especializados, geração de imagens/vídeos e testes completos de ponta a ponta. Os botões dos planos ainda não cobram nem ativam assinaturas.
+
+A autenticação depende das configurações de e-mail e URLs permitidas no Supabase Auth. A publicação no Render deve ser verificada após os commits; não considerar o deploy concluído apenas porque o GitHub recebeu as alterações.
+
+## Academy Pro (Gemma 4 31B)
+
+- `PRO_PROVIDER`: provedor do Academy Pro (padrão `openrouter`).
+- `PRO_MODEL`: modelo exato (padrão `google/gemma-4-31b-it`, sem sufixo `:free`).
+- A chave do provedor correspondente deve ficar somente no Environment do Render.
 
 ## Academy Astra (Ultra)
 
-O núcleo suporta uma configuração separada para o modelo premium Academy Astra:
-
 - `ASTRA_PROVIDER`: `groq`, `gemini`, `openrouter` ou `openai`.
 - `ASTRA_MODEL`: identificador exato do modelo escolhido no provedor.
-- A chave do provedor correspondente permanece somente no Environment do Render (por exemplo, `OPENROUTER_API_KEY` ou `OPENAI_API_KEY`).
-- `GET /api/health` informa `astraConfigured`, `astraProvider` e `astraModel` sem expor segredos.
+- A chave do provedor correspondente permanece somente no Environment do Render.
+- `GET /api/health` informa se o modelo Pro e o Astra estão configurados, sem expor segredos.
 
-A chamada interna `runAstraAgent` / `streamAstraAgent` está separada do modelo padrão. Ela **não é exposta ao navegador ainda**: antes disso, é obrigatório implementar login, identificar a conta e validar no servidor uma assinatura Ultra ativa. Não confiar em um campo `plan` enviado pelo navegador, pois isso permitiria liberar o plano sem pagamento.
+O servidor escolhe o modelo a partir do plano lido do perfil autenticado no banco. Nunca confia em um campo `plan` enviado pelo navegador.
