@@ -18,7 +18,7 @@ async function startServer(extraEnv = {}) {
   proc.kill(); throw new Error("server did not start");
 }
 
-test("sem chave: sobe, health aiConfigured=false provider=null, chat 503 citando chaves grátis", async () => {
+test("sem chave de IA: health informa ausência de provedor e chat exige autenticação", async () => {
   const { proc, base } = await startServer();
   try {
     const h = await (await fetch(base + "/api/health")).json();
@@ -26,9 +26,8 @@ test("sem chave: sobe, health aiConfigured=false provider=null, chat 503 citando
     const r = await fetch(base + "/api/chat", { method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ messages: [{ role: "user", content: "oi" }] }) });
-    assert.equal(r.status, 503);
-    const err = (await r.json()).error;
-    assert.match(err, /GROQ_API_KEY/); assert.match(err, /GEMINI_API_KEY/); assert.match(err, /OPENROUTER_API_KEY/);
+    assert.equal(r.status, 401);
+    assert.match((await r.json()).error, /Entre na sua conta/);
     const html = await (await fetch(base + "/")).text();
     assert.match(html, /IA Academy AI/); assert.match(html, /Nova conversa/); assert.match(html, /api\/chat\/stream/);
     assert.equal((await fetch(base + "/api/inexistente")).status, 404);
@@ -65,22 +64,22 @@ test("CORS: origem do site no Render e same-origin permitidas, origem estranha b
     body: JSON.stringify({ messages: [{ role: "user", content: "oi" }] }) });
   try {
     // Sem chave, o esperado é 503 (falta chave) — nunca 403 de CORS para o próprio site.
-    assert.equal((await post("https://ia-academy-ai-core.onrender.com")).status, 503);
-    assert.equal((await post(base)).status, 503); // same-origin
-    assert.equal((await post("http://localhost:5173")).status, 503);
+    assert.equal((await post("https://ia-academy-ai-core.onrender.com")).status, 401);
+    assert.equal((await post(base)).status, 401); // same-origin
+    assert.equal((await post("http://localhost:5173")).status, 401);
     const blocked = await post("https://site-estranho.example.com");
     assert.equal(blocked.status, 403);
     assert.match((await blocked.json()).error, /Origem não permitida/);
   } finally { proc.kill(); }
 });
 
-test("stream sem chave: 503 claro, sem travar", async () => {
+test("stream sem sessão: exige autenticação sem travar", async () => {
   const { proc, base } = await startServer();
   try {
     const r = await fetch(base + "/api/chat/stream", { method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ messages: [{ role: "user", content: "oi" }] }) });
-    assert.equal(r.status, 503);
-    assert.match((await r.json()).error, /OPENROUTER_API_KEY/);
+    assert.equal(r.status, 401);
+    assert.match((await r.json()).error, /Entre na sua conta/);
   } finally { proc.kill(); }
 });
