@@ -4,7 +4,7 @@ import cors from "cors";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { rateLimit } from "express-rate-limit";
-import { runCoreAgent, streamCoreAgent, runAstraAgent, streamAstraAgent, aiConfig, FREE_KEY_ENVS } from "./agent.js";
+import { runCoreAgent, streamCoreAgent, runProAgent, streamProAgent, runAstraAgent, streamAstraAgent, aiConfig, FREE_KEY_ENVS } from "./agent.js";
 
 const app = express();
 const port = Number(process.env.PORT || 3001);
@@ -108,6 +108,7 @@ app.get("/api/health", (_req, res) => {
     provider: config.provider,
     providerLabel: config.providerLabel,
     model: config.model,
+    proConfigured: aiConfig("pro").configured,
     astraConfigured: Boolean(process.env.ASTRA_MODEL && astra.configured),
     astraProvider: process.env.ASTRA_MODEL && astra.configured ? astra.provider : null,
     astraModel: process.env.ASTRA_MODEL && astra.configured ? astra.model : null
@@ -116,8 +117,6 @@ app.get("/api/health", (_req, res) => {
 
 
 function validateChat(body) {
-  if (!aiConfig().configured) return { status: 503, error:
-    `A IA ainda não foi configurada no servidor. Cadastre uma chave GRÁTIS no Render (Environment): ${FREE_KEY_ENVS.join(" ou ")} (recomendado: OPENROUTER_API_KEY).` };
   const { messages, projectContext = "" } = body ?? {};
   if (!Array.isArray(messages) || messages.length === 0 || messages.length > 30)
     return { status: 400, error: "Envie entre 1 e 30 mensagens." };
@@ -145,12 +144,14 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
   try {
     const auth = await authenticateRequest(req);
     if (!auth) return res.status(401).json({ error: "Entre na sua conta para usar o chat." });
-    const quota = await consumeChatQuota(auth);
+    quota = await consumeChatQuota(auth);
     if (!quota?.allowed) return res.status(429).json({
-      error: `Você atingiu seu limite diário de ${quota?.daily_limit || 500} mensagens. Sua cota será renovada à meia-noite UTC.`,
+      error: `Você atingiu seu limite diário de ${quota?.daily_limit || 500} mensagens. Sua cota será renovada à meia-noite (horário de Brasília).`,
       used: quota?.used || 0, limit: quota?.daily_limit || 500
     });
-    const result = await runCoreAgent(v);
+    const result = quota.plan_id === "ultra"
+      ? await runAstraAgent(v)
+      : quota.plan_id === "pro" ? await runProAgent(v) : await runCoreAgent(v);
     res.json({ reply: result.text, model: result.model, provider: result.provider,
       usage: { used: quota.used, limit: quota.daily_limit, plan: quota.plan_id } });
   } catch (error) {
@@ -164,12 +165,13 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
   const v = validateChat(req.body);
   if (v.error) return res.status(v.status).json({ error: v.error });
   let auth;
+  let quota;
   try {
     auth = await authenticateRequest(req);
     if (!auth) return res.status(401).json({ error: "Entre na sua conta para usar o chat." });
     const quota = await consumeChatQuota(auth);
     if (!quota?.allowed) return res.status(429).json({
-      error: `Você atingiu seu limite diário de ${quota?.daily_limit || 500} mensagens. Sua cota será renovada à meia-noite UTC.`,
+      error: `Você atingiu seu limite diário de ${quota?.daily_limit || 500} mensagens. Sua cota será renovada à meia-noite (horário de Brasília).`,
       used: quota?.used || 0, limit: quota?.daily_limit || 500
     });
   } catch (error) {
@@ -183,7 +185,10 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
   });
   const send = obj => res.write(`data: ${JSON.stringify(obj)}\n\n`);
   try {
-    for await (const part of streamCoreAgent(v)) send(part);
+    const stream = quota.plan_id === "ultra"
+      ? streamAstraAgent(v)
+      : quota.plan_id === "pro" ? streamProAgent(v) : streamCoreAgent(v);
+    for await (const part of stream) send(part);
   } catch (error) {
     send({ error: aiError(error).error });
   }
