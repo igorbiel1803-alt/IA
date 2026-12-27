@@ -135,9 +135,21 @@ alter table public.notifications enable row level security;
 alter table public.audit_logs enable row level security;
 
 create policy "profiles_select_own" on public.profiles for select to authenticated using (id = (select auth.uid()));
-create policy "profiles_update_own" on public.profiles for update to authenticated using (id = (select auth.uid())) with check (id = (select auth.uid()));\n-- A user may edit preferences, but never grant themselves admin/owner or a paid plan.\nrevoke update on public.profiles from authenticated;\ngrant update (display_name, response_style, theme, memory_enabled) on public.profiles to authenticated;
+create policy "profiles_update_own" on public.profiles for update to authenticated using (id = (select auth.uid())) with check (id = (select auth.uid()));
+-- A user may edit preferences, but never grant themselves admin/owner or a paid plan.
+revoke update on public.profiles from authenticated;
+grant update (display_name, response_style, theme, memory_enabled) on public.profiles to authenticated;
 create policy "conversations_own" on public.conversations for all to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
-create policy "messages_own" on public.messages for all to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+drop policy if exists "messages_own" on public.messages;
+create policy "messages_own" on public.messages for all to authenticated
+using (
+  user_id = (select auth.uid())
+  and exists (select 1 from public.conversations c where c.id = conversation_id and c.user_id = (select auth.uid()))
+)
+with check (
+  user_id = (select auth.uid())
+  and exists (select 1 from public.conversations c where c.id = conversation_id and c.user_id = (select auth.uid()))
+);
 create policy "projects_own" on public.projects for all to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 create policy "assistants_own" on public.user_assistants for all to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 create policy "subscriptions_read_own" on public.subscriptions for select to authenticated using (user_id = (select auth.uid()));
@@ -149,3 +161,14 @@ create policy "audit_logs_admin_read" on public.audit_logs for select to authent
 
 -- No client-side INSERT/UPDATE/DELETE policy is provided for subscriptions, usage_events,
 -- or audit_logs. Trusted server/webhook code must write these using a service-role secret.
+
+
+-- Restrict the Auth trigger helper to trigger execution only.
+revoke all on function public.handle_new_academy_user() from public, anon, authenticated;
+
+-- Explicit minimum Data API grants; RLS still determines row ownership.
+revoke all on all tables in schema public from anon;
+grant select on public.profiles to authenticated;
+grant update (display_name, response_style, theme, memory_enabled) on public.profiles to authenticated;
+grant select, insert, update, delete on public.conversations, public.messages, public.projects, public.user_assistants, public.notifications to authenticated;
+grant select on public.subscriptions, public.usage_events, public.audit_logs to authenticated;
