@@ -84,3 +84,31 @@ test("stream sem chave: 503 claro, sem travar", async () => {
     assert.match((await r.json()).error, /OPENROUTER_API_KEY/);
   } finally { proc.kill(); }
 });
+
+
+test("catálogo público lista modelos próprios e assistentes sem expor segredos", async () => {
+  const { proc, base } = await startServer();
+  try {
+    const r = await fetch(base + "/api/catalog");
+    assert.equal(r.status, 200);
+    const data = await r.json();
+    assert.ok(data.models.some(m => m.id === "chat-5-6" && m.name === "Chat 5.6"));
+    assert.ok(data.models.some(m => m.id === "academy-plus" && m.available === false));
+    assert.ok(data.assistants.some(a => a.id === "code"));
+    assert.ok(data.plans.some(p => p.id === "pro" && p.status === "planned"));
+  } finally { proc.kill(); }
+});
+
+test("chat valida assistente, estilo e bloqueia modelo avançado sem plano", async () => {
+  const { proc, base } = await startServer({ GROQ_API_KEY: "dummy-test-key" });
+  try {
+    const send = body => fetch(base + "/api/chat", { method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({messages:[{role:"user",content:"olá"}],...body}) });
+    assert.equal((await send({assistant:"hacker"})).status, 400);
+    assert.equal((await send({style:"unknown"})).status, 400);
+    const advanced = await send({model:"academy-pro"});
+    assert.equal(advanced.status, 403);
+    assert.match((await advanced.json()).error, /não está liberado/);
+  } finally { proc.kill(); }
+});
