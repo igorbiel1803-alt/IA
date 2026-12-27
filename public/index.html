@@ -20,6 +20,7 @@ main{min-width:0}.topbar{height:72px;padding:0 34px;display:flex;align-items:cen
 .feature-list{display:grid;gap:10px}.feature-row{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid #edf0f6;border-radius:13px}.feature-row .ico{width:35px;height:35px;border-radius:11px;background:#f0f3ff;display:grid;place-items:center}.feature-row strong{font-size:12px;display:block}.feature-row small{font-size:10px;color:#8994a8}
 .plan-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}.plan{position:relative}.plan.featured{border-color:#aebdff;box-shadow:0 14px 35px #617ee51c}.plan .price{font-size:26px;font-weight:850;letter-spacing:-1px;margin:15px 0 5px}.plan ul{padding-left:17px;color:#738097;font-size:11px;line-height:2.1}.plan button{width:100%;border:1px solid #e1e7f1;background:#f8faff;color:#7d8aa1;padding:10px;border-radius:10px;font-size:11px;font-weight:750;cursor:not-allowed}
 .section-title{font-size:16px;margin:25px 0 12px}.empty{padding:38px 20px;text-align:center;color:#8994a8;border:1px dashed #dce3ef;border-radius:15px;font-size:12px}.notice{background:#f6f8ff;border:1px solid #e4eaff;color:#68799b;padding:12px 14px;border-radius:12px;font-size:11px;line-height:1.6;margin-top:15px}
+#auth-dialog{border:1px solid #e2e8f2;border-radius:20px;padding:0;width:min(420px,calc(100vw - 28px));box-shadow:0 24px 80px #17203333;color:#172033}#auth-dialog::backdrop{background:#14213b88;backdrop-filter:blur(4px)}.auth-box{padding:24px;display:grid;gap:12px}.auth-box h2{font-size:21px;margin:0}.auth-box p{font-size:12px;color:#7b879c;line-height:1.5;margin:0}.auth-box input{width:100%;border:1px solid #e1e7f1;border-radius:11px;padding:12px;font:inherit;font-size:13px}.auth-box button{border:0;border-radius:11px;padding:11px 14px;font-weight:750}.auth-submit{background:#4d6fe2;color:white}.auth-secondary{background:#f0f3fa;color:#586783}.auth-close{justify-self:end;background:transparent;color:#7d899d;padding:3px!important;font-size:18px}.auth-message{font-size:11px;color:#63718a;min-height:16px}
 @media(max-width:900px){.app{grid-template-columns:76px minmax(0,1fr)}.sidebar{padding:18px 10px;align-items:center}.brand{padding:0}.brand-copy,.nav-label,.nav-text,.upgrade{display:none}.nav button{width:48px;height:46px;justify-content:center;padding:0}.nav-icon{font-size:18px}.side-bottom{display:none}.content{padding:28px 20px}.topbar{padding:0 20px}.span-8,.span-4{grid-column:span 12}.tool-card{grid-column:span 6}}
 @media(max-width:600px){.app{display:block}.sidebar{min-height:0;height:62px;position:fixed;bottom:0;left:0;right:0;z-index:10;border-right:0;border-top:1px solid #e5eaf3;flex-direction:row;justify-content:space-around;padding:7px 8px}.brand,.side-bottom,.nav-label{display:none}.nav{display:flex;gap:4px;width:100%;justify-content:space-around}.nav button{width:42px;height:44px}.topbar{height:60px;padding:0 15px}.content{padding:25px 14px 88px}.hero{align-items:center}.hero-orb{width:58px;height:58px;border-radius:20px}.quick-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.tool-card{grid-column:span 12}.plan-grid{grid-template-columns:1fr}.chat-panel{min-height:430px}.chat-area{min-height:260px}.status{font-size:9px}.crumb{font-size:11px}}
 </style>
@@ -36,6 +37,7 @@ main{min-width:0}.topbar{height:72px;padding:0 34px;display:flex;align-items:cen
       <button data-page="tools" title="Ferramentas"><span class="nav-icon">▦</span><span class="nav-text">Central de ferramentas</span></button>
       <button data-page="projects" title="Projetos"><span class="nav-icon">▣</span><span class="nav-text">Projetos</span></button>
       <button data-page="assistants" title="Assistentes"><span class="nav-icon">◈</span><span class="nav-text">Assistentes</span></button>
+      <button data-page="history" title="Histórico"><span class="nav-icon">◷</span><span class="nav-text">Histórico</span></button>
     </nav>
   </div>
   <div style="width:100%">
@@ -48,7 +50,7 @@ main{min-width:0}.topbar{height:72px;padding:0 34px;display:flex;align-items:cen
   <div class="side-bottom"><div class="upgrade"><strong>Amplie suas possibilidades</strong><p>Conheça os planos e os recursos previstos para a plataforma.</p><button data-goto="plans">Ver planos</button></div></div>
 </aside>
 <main>
-  <header class="topbar"><div class="crumb" id="crumb">Workspace / Início</div><div class="top-actions"><span class="status" id="status">Conectando ao núcleo…</span><div class="avatar">IA</div></div></header>
+  <header class="topbar"><div class="crumb" id="crumb">Workspace / Início</div><div class="top-actions"><span class="status" id="status">Conectando ao núcleo…</span><button class="avatar" id="account-button" type="button" aria-label="Conta">Entrar</button></div></header>
   <div class="content">
     <section class="page active" id="page-home">
       <div class="hero"><div><div class="eyebrow">SEU ESPAÇO DE INTELIGÊNCIA</div><h1>O que vamos criar hoje?</h1><p>Um ambiente para conversar, explorar ideias e organizar seus projetos com inteligência artificial.</p></div><div class="hero-orb" aria-hidden="true"></div></div>
@@ -117,6 +119,10 @@ main{min-width:0}.topbar{height:72px;padding:0 34px;display:flex;align-items:cen
       </div>
       <div class="notice">Os nomes acima são nomes provisórios de produto. Nenhum pagamento é cobrado nesta versão. Antes de vender planos, será necessário integrar autenticação, banco de dados, controle de cotas, provedor de pagamento e validação de webhooks no servidor.</div>
     </section>
+    <section class="page" id="page-history">
+      <div class="hero"><div><div class="eyebrow">SUAS CONVERSAS</div><h1>Histórico</h1><p>Conversas salvas na sua conta IA Academy AI.</p></div></div>
+      <div class="panel"><div id="history-list" class="feature-list"><div class="empty">Entre na sua conta para carregar seu histórico.</div></div></div>
+    </section>
     <section class="page" id="page-settings">
       <div class="hero"><div><div class="eyebrow">PREFERÊNCIAS</div><h1>Configurações</h1><p>Personalização e controles da sua experiência.</p></div></div>
       <div class="grid"><div class="panel span-6"><h3>Experiência visual</h3><div class="feature-row"><span class="ico">☼</span><div><strong>Tema claro</strong><small>Interface clara ativa nesta versão.</small></div></div><div class="feature-row"><span class="ico">▣</span><div><strong>Layout responsivo</strong><small>Adaptação para computador, tablet e celular.</small></div></div></div><div class="panel span-6"><h3>Privacidade e conta</h3><div class="empty">Cadastro, login, memória controlada pelo usuário e gerenciamento de dados serão habilitados com a camada de contas e banco de dados.</div></div></div>
@@ -124,18 +130,125 @@ main{min-width:0}.topbar{height:72px;padding:0 34px;display:flex;align-items:cen
   </div>
 </main>
 </div>
+<dialog id="auth-dialog">
+  <div class="auth-box">
+    <button class="auth-close" id="auth-close" type="button" aria-label="Fechar">×</button>
+    <div class="eyebrow">CONTA IA ACADEMY</div>
+    <h2 id="auth-title">Entrar na sua conta</h2>
+    <p id="auth-description">Entre para salvar e acessar suas conversas em outros momentos.</p>
+    <form id="auth-form">
+      <input id="auth-email" type="email" autocomplete="email" placeholder="Seu e-mail" required>
+      <input id="auth-password" type="password" autocomplete="current-password" minlength="8" placeholder="Senha (mínimo 8 caracteres)" required>
+      <button class="auth-submit" id="auth-submit" type="submit">Entrar</button>
+    </form>
+    <button class="auth-secondary" id="auth-switch" type="button">Ainda não tenho conta</button>
+    <button class="auth-secondary" id="auth-signout" type="button" hidden>Sair da conta</button>
+    <div class="auth-message" id="auth-message" role="status"></div>
+  </div>
+</dialog>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0"></script>
 <script>
 const chatArea=document.getElementById('chat-area'),form=document.getElementById('form'),input=document.getElementById('input'),send=document.getElementById('send'),statusEl=document.getElementById('status');
 let history=[];
-const labels={home:'Início',chat:'Chat IA',tools:'Central de ferramentas',projects:'Projetos',assistants:'Assistentes',plans:'Planos e modelos',settings:'Configurações'};
+const SUPABASE_URL="https://oamnwgvitxsessndtsox.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY="sb_publishable__uSvyBrndpjQ5C_1dvQKgw_Q-aG5ZX_";
+const supabaseClient=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+let currentUser=null,currentConversationId=null,authMode="signin";
+const labels={home:'Início',chat:'Chat IA',tools:'Central de ferramentas',projects:'Projetos',assistants:'Assistentes',history:'Histórico',plans:'Planos e modelos',settings:'Configurações'};
 function go(page){document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+page));document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));document.getElementById('crumb').textContent='Workspace / '+(labels[page]||'Início');}
 document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.page)));
 document.querySelectorAll('[data-goto]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.goto)));
+const authDialog=document.getElementById('auth-dialog'),authMessage=document.getElementById('auth-message');
+function setAuthMessage(message){authMessage.textContent=message||'';}
+function updateAccountUI(){
+  const button=document.getElementById('account-button');
+  button.textContent=currentUser?(currentUser.email?.slice(0,2).toUpperCase()||'Conta'):'Entrar';
+  button.title=currentUser?currentUser.email:'Entrar ou criar conta';
+  document.getElementById('auth-title').textContent=currentUser?'Sua conta':'Entrar na sua conta';
+  document.getElementById('auth-description').textContent=currentUser?'Sua conta está conectada. Suas conversas podem ser salvas com segurança.':'Entre para salvar e acessar suas conversas em outros momentos.';
+  document.getElementById('auth-form').hidden=Boolean(currentUser);
+  document.getElementById('auth-switch').hidden=Boolean(currentUser);
+  document.getElementById('auth-signout').hidden=!currentUser;
+}
+document.getElementById('account-button').onclick=()=>{updateAccountUI();setAuthMessage('');authDialog.showModal();};
+document.getElementById('auth-close').onclick=()=>authDialog.close();
+document.getElementById('auth-switch').onclick=()=>{
+  authMode=authMode==='signin'?'signup':'signin';
+  document.getElementById('auth-title').textContent=authMode==='signup'?'Criar sua conta':'Entrar na sua conta';
+  document.getElementById('auth-submit').textContent=authMode==='signup'?'Criar conta':'Entrar';
+  document.getElementById('auth-switch').textContent=authMode==='signup'?'Já tenho uma conta':'Ainda não tenho conta';
+  document.getElementById('auth-password').autocomplete=authMode==='signup'?'new-password':'current-password';
+  setAuthMessage('');
+};
+document.getElementById('auth-form').onsubmit=async event=>{
+  event.preventDefault();
+  const email=document.getElementById('auth-email').value.trim(),password=document.getElementById('auth-password').value;
+  const submit=document.getElementById('auth-submit');submit.disabled=true;setAuthMessage('Conectando…');
+  try{
+    const result=authMode==='signup'
+      ? await supabaseClient.auth.signUp({email,password,options:{data:{name:email.split('@')[0]}}})
+      : await supabaseClient.auth.signInWithPassword({email,password});
+    if(result.error)throw result.error;
+    if(authMode==='signup'&&!result.data.session){setAuthMessage('Cadastro recebido. Confira seu e-mail para confirmar a conta e depois entre.');}
+    else{currentUser=result.data.user;setAuthMessage('Conta conectada.');updateAccountUI();await loadRecentConversations();setTimeout(()=>authDialog.close(),650);}
+  }catch(error){setAuthMessage(error.message||'Não foi possível autenticar.');}
+  finally{submit.disabled=false;}
+};
+document.getElementById('auth-signout').onclick=async()=>{
+  const {error}=await supabaseClient.auth.signOut();
+  if(error){setAuthMessage(error.message);return;}
+  currentUser=null;currentConversationId=null;updateAccountUI();setAuthMessage('Você saiu da conta.');
+  document.getElementById('history-list').innerHTML='<div class="empty">Entre na sua conta para carregar seu histórico.</div>';
+};
+async function loadRecentConversations(){
+  const list=document.getElementById('history-list');
+  if(!currentUser){list.innerHTML='<div class="empty">Entre na sua conta para carregar seu histórico.</div>';return;}
+  const {data,error}=await supabaseClient.from('conversations').select('id,title,updated_at').eq('user_id',currentUser.id).order('updated_at',{ascending:false}).limit(30);
+  if(error){list.textContent='Não foi possível carregar o histórico: '+error.message;return;}
+  if(!data?.length){list.innerHTML='<div class="empty">Nenhuma conversa salva ainda. Comece um chat para ela aparecer aqui.</div>';return;}
+  list.replaceChildren();
+  for(const item of data){
+    const button=document.createElement('button');button.type='button';button.className='feature-row';button.style.width='100%';button.style.textAlign='left';button.style.background='#fff';button.style.cursor='pointer';
+    const icon=document.createElement('span');icon.className='ico';icon.textContent='◷';
+    const copy=document.createElement('span'),title=document.createElement('strong'),date=document.createElement('small');
+    title.textContent=item.title;date.textContent=new Date(item.updated_at).toLocaleString('pt-BR');copy.append(title,date);button.append(icon,copy);
+    button.onclick=()=>openConversation(item.id);list.append(button);
+  }
+}
+async function openConversation(id){
+  if(!currentUser)return;
+  const {data,error}=await supabaseClient.from('messages').select('role,content').eq('conversation_id',id).order('created_at',{ascending:true});
+  if(error){statusEl.textContent='Erro ao abrir histórico';return;}
+  currentConversationId=id;history=(data||[]).map(m=>({role:m.role,content:m.content}));
+  chatArea.replaceChildren();
+  for(const message of history)add(message.role==='user'?'user':'assistant',message.content);
+  go('chat');
+}
+async function ensureConversation(firstMessage){
+  if(!currentUser)return null;
+  if(currentConversationId)return currentConversationId;
+  const {data,error}=await supabaseClient.from('conversations').insert({user_id:currentUser.id,title:firstMessage.slice(0,70)||'Nova conversa'}).select('id').single();
+  if(error)throw error;currentConversationId=data.id;return data.id;
+}
+async function persistMessage(role,content){
+  if(!currentUser)return;
+  const conversationId=await ensureConversation(role==='user'?content:'Nova conversa');
+  const {error}=await supabaseClient.from('messages').insert({conversation_id:conversationId,user_id:currentUser.id,role,content});
+  if(error)throw error;
+  await supabaseClient.from('conversations').update({updated_at:new Date().toISOString()}).eq('id',conversationId).eq('user_id',currentUser.id);
+}
+supabaseClient.auth.onAuthStateChange((_event,session)=>{
+  currentUser=session?.user||null;updateAccountUI();
+  if(currentUser)loadRecentConversations();
+  else{currentConversationId=null;document.getElementById('history-list').innerHTML='<div class="empty">Entre na sua conta para carregar seu histórico.</div>';}
+});
+supabaseClient.auth.getSession().then(({data})=>{currentUser=data.session?.user||null;updateAccountUI();if(currentUser)loadRecentConversations();});
+
 function add(role,text){const d=document.createElement('div');d.className='msg '+role;d.textContent=text;chatArea.appendChild(d);chatArea.scrollTop=chatArea.scrollHeight;return d;}
 function clearWelcome(){const w=document.getElementById('welcome');if(w)w.remove();}
 fetch('/api/catalog').then(r=>r.json()).then(catalog=>{const select=document.getElementById('model-select');for(const model of catalog.models||[]){const option=[...select.options].find(o=>o.value===model.id);if(option){option.disabled=!model.available;if(model.id!=='chat-5-6')option.textContent=model.name+' · '+(model.available?'disponível':'bloqueado');}}}).catch(()=>{});\nfetch('/api/health').then(r=>r.json()).then(h=>{statusEl.textContent=h.aiConfigured?'Núcleo conectado':'Servidor sem chave de IA';document.getElementById('model-detail').textContent=h.aiConfigured?'Provedor: '+(h.providerLabel||h.provider)+' · Modelo técnico: '+(h.model||'configurado'):'A IA precisa de uma chave de provedor configurada no ambiente seguro do servidor.';}).catch(()=>{statusEl.textContent='Sem conexão';document.getElementById('model-detail').textContent='Não foi possível verificar o servidor.';});
-document.getElementById('new').onclick=()=>{history=[];chatArea.innerHTML='<div class="welcome" id="welcome"><div class="welcome-mark">✧</div><h2>Nova conversa</h2><p>Escreva sua pergunta abaixo para começar.</p></div>';input.focus();};
-form.onsubmit=async e=>{e.preventDefault();const text=input.value.trim();if(!text)return;clearWelcome();input.value='';add('user',text);history.push({role:'user',content:text});send.disabled=true;const wait=add('assistant','Pensando…');const payload=JSON.stringify({messages:history.slice(-12),model:document.getElementById('model-select').value,assistant:document.getElementById('assistant-select').value,style:document.getElementById('style-select').value});try{let reply='';const r=await fetch('/api/chat/stream',{method:'POST',headers:{'Content-Type':'application/json'},body:payload});if(!r.ok||!r.body)throw new Error(((await r.json().catch(()=>({}))).error)||('Erro '+r.status));const reader=r.body.getReader(),dec=new TextDecoder();let buf='';while(true){const {done,value}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});const parts=buf.split('\n\n');buf=parts.pop();for(const part of parts){if(!part.startsWith('data:'))continue;const data=JSON.parse(part.slice(5));if(data.error)throw new Error(data.error);if(data.delta){reply+=data.delta;wait.textContent=reply;chatArea.scrollTop=chatArea.scrollHeight;}}}if(!reply)throw new Error('Resposta vazia');history.push({role:'assistant',content:reply});}catch(err){wait.className='msg error';wait.textContent='Erro: '+err.message;history.pop();}send.disabled=false;input.focus();};
+document.getElementById('new').onclick=()=>{history=[];currentConversationId=null;chatArea.innerHTML='<div class="welcome" id="welcome"><div class="welcome-mark">✧</div><h2>Nova conversa</h2><p>Escreva sua pergunta abaixo para começar.</p></div>';input.focus();};
+form.onsubmit=async e=>{e.preventDefault();const text=input.value.trim();if(!text)return;clearWelcome();input.value='';add('user',text);history.push({role:'user',content:text});if(currentUser){persistMessage('user',text).catch(error=>{console.error('Falha ao salvar mensagem:',error);statusEl.textContent='Erro ao salvar histórico';});}send.disabled=true;const wait=add('assistant','Pensando…');const payload=JSON.stringify({messages:history.slice(-12),model:document.getElementById('model-select').value,assistant:document.getElementById('assistant-select').value,style:document.getElementById('style-select').value});try{let reply='';const r=await fetch('/api/chat/stream',{method:'POST',headers:{'Content-Type':'application/json'},body:payload});if(!r.ok||!r.body)throw new Error(((await r.json().catch(()=>({}))).error)||('Erro '+r.status));const reader=r.body.getReader(),dec=new TextDecoder();let buf='';while(true){const {done,value}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});const parts=buf.split('\n\n');buf=parts.pop();for(const part of parts){if(!part.startsWith('data:'))continue;const data=JSON.parse(part.slice(5));if(data.error)throw new Error(data.error);if(data.delta){reply+=data.delta;wait.textContent=reply;chatArea.scrollTop=chatArea.scrollHeight;}}}if(!reply)throw new Error('Resposta vazia');history.push({role:'assistant',content:reply});if(currentUser){try{await persistMessage('assistant',reply);loadRecentConversations();}catch(error){console.error('Falha ao salvar resposta:',error);statusEl.textContent='Resposta pronta; falha ao salvar histórico';}}}catch(err){wait.className='msg error';wait.textContent='Erro: '+err.message;history.pop();}send.disabled=false;input.focus();};
 </script>
 </body>
 </html>
