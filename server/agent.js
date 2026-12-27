@@ -43,7 +43,8 @@ function env(name) { return (process.env[name] || "").trim(); }
 
 export function aiConfig(tier = "default") {
   const isAstra = tier === "astra";
-  const forced = (isAstra ? env("ASTRA_PROVIDER") : env("AI_PROVIDER")).toLowerCase();
+  const isPro = tier === "pro";
+  const forced = (isAstra ? env("ASTRA_PROVIDER") : isPro ? (env("PRO_PROVIDER") || "openrouter") : env("AI_PROVIDER")).toLowerCase();
   const ordered = forced
     ? PROVIDERS.filter(p => p.id === forced)
     : PROVIDERS;
@@ -52,8 +53,8 @@ export function aiConfig(tier = "default") {
     if (apiKey) {
       return {
         configured: true, provider: p.id, providerLabel: p.label,
-        model: (() => { const m = (isAstra ? env("ASTRA_MODEL") : env(p.modelEnv)) || p.defaultModel;
-          return p.id === "openrouter" && !isAstra && ["openrouter/free", "liquid/lfm-3-1.7b:free", "google/gemma-4-31b-it"].includes(m)
+        model: (() => { const m = (isAstra ? env("ASTRA_MODEL") : isPro ? (env("PRO_MODEL") || "google/gemma-4-31b-it") : env(p.modelEnv)) || p.defaultModel;
+          return p.id === "openrouter" && !isAstra && !isPro && ["openrouter/free", "liquid/lfm-3-1.7b:free", "google/gemma-4-31b-it"].includes(m)
             ? p.defaultModel : m; })(),
         apiKey, baseURL: p.baseURL
       };
@@ -101,7 +102,7 @@ function buildRequest({ messages, projectContext = "", tier = "default" }, strea
       // Modelo pago principal: Gemma 4 31B;
       // se falhar/limitar, OpenRouter tenta GLM 5.3, Nemotron Ultra e o modelo rápido. O valor antigo
       // liquid/... no Render é tratado como padrão para a troca valer no deploy.
-      ...(config.provider === "openrouter" && tier !== "astra" &&
+      ...(config.provider === "openrouter" && tier !== "astra" && tier !== "pro" &&
           (!env("OPENROUTER_MODEL") || ["openrouter/free", "liquid/lfm-3-1.7b:free"].includes(config.model))
         ? { model: "google/gemma-4-31b-it:free",
             models: ["google/gemma-4-31b-it:free", "z-ai/glm-5.3:free", "nvidia/nemotron-3-ultra-550b-a55b:free",
@@ -135,6 +136,29 @@ export async function* streamCoreAgent(input) {
   yield { done: true, model, provider: config.provider };
 }
 
+
+// Academy Pro uses its separately selected paid model (Gemma 4 31B by default).
+export async function runProAgent(input) {
+  const { config, params } = buildRequest({ ...input, tier: "pro" }, false);
+  const response = await getClient(config).chat.completions.create(params);
+  return {
+    text: response.choices?.[0]?.message?.content || "Não consegui gerar uma resposta. Tente novamente.",
+    model: response.model || config.model,
+    provider: config.provider
+  };
+}
+
+export async function* streamProAgent(input) {
+  const { config, params } = buildRequest({ ...input, tier: "pro" }, true);
+  const stream = await getClient(config).chat.completions.create(params);
+  let model = config.model;
+  for await (const chunk of stream) {
+    if (chunk.model) model = chunk.model;
+    const delta = chunk.choices?.[0]?.delta?.content;
+    if (delta) yield { delta, model, provider: config.provider };
+  }
+  yield { done: true, model, provider: config.provider };
+}
 
 // Academy Astra uses a separately configured model and provider key.
 // It is intentionally not exposed as a public tier until authenticated subscriptions exist.
