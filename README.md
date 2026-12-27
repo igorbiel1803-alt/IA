@@ -28,7 +28,7 @@ Prioridade automática: **Groq → Gemini → OpenRouter → OpenAI**. Para for�
 |---|---|---|---|
 | Groq (grátis, recomendado) | `GROQ_API_KEY` | `GROQ_MODEL` / `openai/gpt-oss-20b` | console.groq.com > API Keys > Create API Key |
 | Gemini (grátis) | `GEMINI_API_KEY` (ou `GOOGLE_API_KEY`) | `GEMINI_MODEL` / `gemini-3.8-flash` | Google AI Studio |
-| OpenRouter (modelos `:free`) | `OPENROUTER_API_KEY` | `OPENROUTER_MODEL` / `google/gemma-4-31b-it:free` (qualidade profissional grátis, com reservas GLM 5.3, Nemotron Ultra e modelo rápido) | openrouter.ai |
+| OpenRouter (modelos `:free`) | `OPENROUTER_API_KEY` | escada por plano abaixo | openrouter.ai |
 | OpenAI (pago) | `OPENAI_API_KEY` | `OPENAI_MODEL` / `gpt-4o-mini` | platform.openai.com |
 
 No Render: serviço `ia-academy-ai-core` > Environment > Add Environment Variable > nome `GROQ_API_KEY`, valor = sua chave > Save. **Nunca mande a chave no chat nem coloque no GitHub/código.** Limites grátis têm rate limit e podem mudar; modelos grátis também podem ser desligados (ex.: `llama-3.3-70b-versatile` saiu do tier grátis do Groq em ago/2026) — nesse caso troque a variável de modelo.
@@ -49,10 +49,10 @@ A chave da API deve existir somente nas variáveis de ambiente do servidor. Nunc
 - Cadastro, login, logout e recuperação de senha com Supabase Auth.
 - Banco Supabase conectado ao projeto `IA Academy AI` (região São Paulo).
 - Conversas e mensagens persistidas por usuário; histórico recente aparece na barra lateral.\n- Memória privada controlada pelo usuário: criar/listar/apagar registros, com até 12 itens recentes usados como contexto em novas respostas.\n- Workspace de projetos: criar, listar, atualizar e apagar projetos; abrir um projeto injeta seu contexto no chat.\n- API de catálogo de planos (`GET /api/plans`) e rotas autenticadas de memória (`/api/memories`).
-- Catálogo de planos com os preços mensais definidos: Plus R$ 29,90, Pro R$ 59,90 e Ultra R$ 99,90.
+- Catálogo de planos com os preços mensais definidos: Plus R$ 39,90, Pro R$ 79,90 e Ultra R$ 129,90.
 - Cota Free de **500 mensagens por dia por conta**, renovada à meia-noite no horário de Brasília. Há também proteção anti-abuso de 60 solicitações por minuto por IP.
 - A função de cota é aplicada no banco, não aceita um plano informado pelo navegador. O usuário não pode alterar seu próprio plano nem promover a própria conta a administrador.
-- O Academy Pro usa uma rota separada para Gemma 4 31B; o Academy Ultra usa a rota separada do Academy Astra.
+- Escada: Grátis Nemotron 3.5 Lightning, Plus Gemma 4 26B, Pro Gemma 4 31B pago, Ultra GLM 5.3 grátis com reservas INTELLECT-4 e Nemotron 3.5 Super VL.
 
 **Implementado nesta etapa:** seleção de modelos com permissão por plano conferida no servidor (`GET /api/models`, campo `modelId` no chat), plano Gratuito exibido, painel administrativo protegido por `ADMIN_EMAILS` (`GET /api/admin/overview`), estrutura de pagamentos desligada (`POST /api/payments/checkout|cancel|webhook`, webhook com assinatura HMAC, nenhuma cobrança) e SQL complementar idempotente em `supabase/subscriptions-admin.sql`.
 
@@ -68,8 +68,8 @@ A autenticação depende das configurações de e-mail e URLs permitidas no Supa
 
 ## Academy Astra (Ultra)
 
-- `ASTRA_PROVIDER`: `groq`, `gemini`, `openrouter` ou `openai`.
-- `ASTRA_MODEL`: identificador exato do modelo escolhido no provedor.
+- Padrão sem contratar nada: GLM 5.3 grátis no OpenRouter, acima do Gemma em código/contexto; não supera em tudo (ex.: imagem/vídeo do Gemma).
+- `ULTRA_PROVIDER`/`ASTRA_PROVIDER` e `ULTRA_MODEL`/`ASTRA_MODEL`: opcionais para trocar o modelo Ultra.
 - A chave do provedor correspondente permanece somente no Environment do Render.
 - `GET /api/health` informa se o modelo Pro e o Astra estão configurados, sem expor segredos.
 

@@ -53,7 +53,7 @@ test("prioridade grátis e AI_PROVIDER forçando Gemini", async () => {
   const b = await startServer({ GROQ_API_KEY: "dummy", OPENROUTER_API_KEY: "dummy", AI_PROVIDER: "openrouter" });
   try {
     const h = await (await fetch(b.base + "/api/health")).json();
-    assert.equal(h.provider, "openrouter"); assert.equal(h.model, "z-ai/glm-5.3:free"); // grátis de entrada; Gemma é Pro pago
+    assert.equal(h.provider, "openrouter"); assert.equal(h.model, "nvidia/nemotron-3.5-lightning:free"); assert.equal(h.astraModel, "z-ai/glm-5.3:free");
   } finally { b.proc.kill(); }
 });
 
@@ -114,10 +114,10 @@ test("modelos, planos, admin e pagamentos desligados", async () => {
   const { proc, base } = await startServer();
   try {
     const models = await (await fetch(base + "/api/models")).json();
-    assert.ok(models.models.some(m => m.id === "glm-5-3-free" && m.minPlan === "free"));
-    assert.ok(models.models.some(m => m.id === "gemma-4-31b" && m.minPlan === "pro")); // Gemma é plano pago
-    assert.ok(!models.models.some(m => m.id === "gemma-4-31b-free"));
-    assert.ok(models.models.some(m => m.id === "academy-astra" && m.minPlan === "ultra"));
+    assert.ok(models.models.some(m => m.id === "nemotron-lightning-free" && m.minPlan === "free"));
+    assert.ok(models.models.some(m => m.id === "gemma-4-26b" && m.minPlan === "plus"));
+    assert.ok(models.models.some(m => m.id === "gemma-4-31b" && m.minPlan === "pro"));
+    assert.ok(models.models.some(m => m.id === "glm-5-3-ultra" && m.minPlan === "ultra"));
     const plans = await (await fetch(base + "/api/plans")).json();
     assert.deepEqual(plans.plans.map(p => p.price_brl_cents), [0, 3990, 7990, 12990]);
     assert.equal((await fetch(base + "/api/admin/overview")).status, 401);
@@ -144,6 +144,6 @@ test("script da página compila e botões/menu/planos estão ligados", async () 
   new Script(script); // regressão: \n literal quebrava todo o JS e nenhum botão funcionava
   for (const id of ["mobileMenu", "closeMenu", "menuOverlay", "openPlans", "openPlansTop", "authPlans", "backChat"])
     assert.ok(html.includes(`id="${id}"`), id);
-  assert.match(html, /Gemma 4 31B \(plano Pro\)/); assert.match(html, /GLM 5\.3 grátis/);
+  assert.match(html, /Gemma 4 31B \(plano Pro\)/); assert.match(html, /GLM 5\.3 Ultra/); assert.match(html, /Gemma 4 26B/);
   assert.match(html, /data-plan-id="ultra"/);
 });

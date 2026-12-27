@@ -26,7 +26,7 @@ const PROVIDERS = [
   {
     id: "openrouter", label: "OpenRouter (modelos :free)",
     keyEnvs: ["OPENROUTER_API_KEY"], modelEnv: "OPENROUTER_MODEL",
-    defaultModel: "z-ai/glm-5.3:free", // modelo grátis de entrada; Gemma 4 31B é do plano pago Pro
+    defaultModel: "nvidia/nemotron-3.5-lightning:free", // entrada Grátis; escada sobe por plano
     baseURL: "https://openrouter.ai/api/v1"
   },
   {
@@ -41,10 +41,17 @@ export const FREE_KEY_ENVS = ["GROQ_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_
 
 function env(name) { return (process.env[name] || "").trim(); }
 
+const TIER_MODELS = {
+  free: "nvidia/nemotron-3.5-lightning:free",
+  plus: "google/gemma-4-26b-a4b-it:free",
+  pro: "google/gemma-4-31b-it",
+  ultra: "z-ai/glm-5.3:free"
+};
 export function aiConfig(tier = "default") {
-  const isAstra = tier === "astra";
+  if (tier === "astra") tier = "ultra";
+  const isAstra = tier === "astra" || tier === "ultra";
   const isPro = tier === "pro";
-  const forced = (isAstra ? env("ASTRA_PROVIDER") : isPro ? (env("PRO_PROVIDER") || "openrouter") : env("AI_PROVIDER")).toLowerCase();
+  const forced = (isAstra ? (env("ASTRA_PROVIDER") || env("ULTRA_PROVIDER") || "openrouter") : isPro ? (env("PRO_PROVIDER") || "openrouter") : tier === "plus" ? "openrouter" : env("AI_PROVIDER")).toLowerCase();
   const ordered = forced
     ? PROVIDERS.filter(p => p.id === forced)
     : PROVIDERS;
@@ -53,9 +60,15 @@ export function aiConfig(tier = "default") {
     if (apiKey) {
       return {
         configured: true, provider: p.id, providerLabel: p.label,
-        model: (() => { const m = (isAstra ? env("ASTRA_MODEL") : isPro ? (env("PRO_MODEL") || "google/gemma-4-31b-it") : env(p.modelEnv)) || p.defaultModel;
-          return p.id === "openrouter" && !isAstra && !isPro && ["openrouter/free", "liquid/lfm-3-1.7b:free", "google/gemma-4-31b-it", "google/gemma-4-31b-it:free"].includes(m)
-            ? p.defaultModel : m; })(),
+        model: (() => {
+          if (p.id === "openrouter" && (TIER_MODELS[tier] || tier === "default")) {
+            if (tier === "ultra") return env("ULTRA_MODEL") || env("ASTRA_MODEL") || TIER_MODELS.ultra;
+            if (tier === "pro") return env("PRO_MODEL") || TIER_MODELS.pro;
+            if (tier === "plus") return env("PLUS_MODEL") || TIER_MODELS.plus;
+            return env("FREE_MODEL") || TIER_MODELS.free;
+          }
+          return env(p.modelEnv) || p.defaultModel;
+        })(),
         apiKey, baseURL: p.baseURL
       };
     }
@@ -75,11 +88,6 @@ function getClient(config) {
 
 function buildRequest({ messages, projectContext = "", tier = "default", modelOverride = "", effort = "equilibrado" }, stream) {
   const config = aiConfig(tier);
-  if (tier === "astra" && !env("ASTRA_MODEL")) {
-    const error = new Error("Academy Astra model is not configured.");
-    error.code = "ASTRA_NOT_CONFIGURED";
-    throw error;
-  }
   if (!config.configured) {
     const error = new Error("No AI provider API key configured.");
     error.code = "AI_NOT_CONFIGURED";
@@ -99,15 +107,14 @@ function buildRequest({ messages, projectContext = "", tier = "default", modelOv
         ...recent.map(({ role, content }) => ({ role, content }))],
       max_tokens: effort === "rapido" ? 400 : effort === "profundo" ? 1800 : (longTask ? 1400 : 700),
       stream,
-      // Grátis de entrada: GLM 5.3 free, com Nemotron e rápido de reserva.
-      // Gemma 4 31B só no tier pago Pro (trava por plano no servidor).
-      ...(config.provider === "openrouter" && modelOverride
-        ? { model: modelOverride, reasoning: { exclude: true } }
-        : config.provider === "openrouter" && tier !== "astra" && tier !== "pro" &&
-          (!env("OPENROUTER_MODEL") || ["openrouter/free", "liquid/lfm-3-1.7b:free"].includes(config.model))
-        ? { model: "z-ai/glm-5.3:free",
-            models: ["z-ai/glm-5.3:free", "nvidia/nemotron-3-ultra-550b-a55b:free",
-                     "liquid/lfm-3-1.7b:free", "openrouter/free"],
+      // Escada: Grátis Lightning -> Plus Gemma 26B -> Pro Gemma 31B -> Ultra GLM 5.3.
+      ...(config.provider === "openrouter"
+        ? { model: modelOverride || config.model,
+            models: [...new Set([modelOverride || config.model,
+              ...(tier === "ultra" || tier === "astra"
+                ? ["prime-intellect/intellect-4:free", "nvidia/nemotron-3.5-super-vl:free"]
+                : tier === "plus" ? ["nvidia/nemotron-3.5-lightning:free"]
+                : tier === "pro" ? [] : ["liquid/lfm-3-1.7b:free", "openrouter/free"])])],
             reasoning: { exclude: true } }
         : {})
     }

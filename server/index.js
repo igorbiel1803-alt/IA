@@ -58,20 +58,20 @@ const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY ||
   process.env.SUPABASE_ANON_KEY || "sb_publishable__uSvyBrndpjQ5C_1dvQKgw_Q-aG5ZX_";
 
 export const PLAN_CATALOG = [
-  { id: "free", display_name: "Gratuito", price_brl_cents: 0, daily_message_limit: 500, model_id: "glm-5-3-free", active: true },
-  { id: "plus", display_name: "Academy Plus", price_brl_cents: 3990, daily_message_limit: 2000, model_id: "nemotron-ultra-free", active: true },
+  { id: "free", display_name: "Gratuito", price_brl_cents: 0, daily_message_limit: 500, model_id: "nemotron-lightning-free", active: true },
+  { id: "plus", display_name: "Academy Plus", price_brl_cents: 3990, daily_message_limit: 2000, model_id: "gemma-4-26b", active: true },
   { id: "pro", display_name: "Academy Pro", price_brl_cents: 7990, daily_message_limit: 5000, model_id: "gemma-4-31b", active: true },
-  { id: "ultra", display_name: "Academy Ultra", price_brl_cents: 12990, daily_message_limit: 10000, model_id: "academy-astra", active: true }
+  { id: "ultra", display_name: "Academy Ultra", price_brl_cents: 12990, daily_message_limit: 10000, model_id: "glm-5-3-ultra", active: true }
 ];
 const PLAN_RANK = { free: 0, plus: 1, pro: 2, ultra: 3 };
 // Somente modelos desta lista podem ser pedidos pelo navegador; o plano é conferido no servidor.
 const MODEL_CATALOG = [
   { id: "auto", description: "Escolhe o melhor modelo do seu plano", label: "Automático (recomendado)", minPlan: "free", tier: "default", override: "" },
-  { id: "glm-5-3-free", description: "Forte para texto e código, grátis", label: "GLM 5.3 grátis", minPlan: "free", tier: "default", override: "z-ai/glm-5.3:free" },
-  { id: "nemotron-ultra-free", description: "Raciocínio ampliado para tarefas longas", label: "Nemotron 3 Ultra grátis", minPlan: "plus", tier: "default", override: "nvidia/nemotron-3-ultra-550b-a55b:free" },
-  { id: "fast-free", description: "Respostas rápidas para o dia a dia", label: "Rápido grátis", minPlan: "free", tier: "default", override: "liquid/lfm-3-1.7b:free" },
+  { id: "nemotron-lightning-free", description: "Entrada rápida para o dia a dia", label: "Nemotron 3.5 Lightning", minPlan: "free", tier: "free", override: "nvidia/nemotron-3.5-lightning:free" },
+  { id: "fast-free", description: "Respostas rápidas para tarefas simples", label: "Academy Rápido", minPlan: "free", tier: "free", override: "liquid/lfm-3-1.7b:free" },
+  { id: "gemma-4-26b", description: "Um nível abaixo do Gemma 31B, mais completo que o Grátis", label: "Gemma 4 26B", minPlan: "plus", tier: "plus", override: "google/gemma-4-26b-a4b-it:free" },
   { id: "gemma-4-31b", description: "Qualidade profissional, modelo pago", label: "🔒 Gemma 4 31B (plano Pro)", minPlan: "pro", tier: "pro", override: "" },
-  { id: "academy-astra", description: "O mais avançado da Academy", label: "Academy Astra (Ultra)", minPlan: "ultra", tier: "astra", override: "" }
+  { id: "glm-5-3-ultra", description: "Acima do Gemma em código, raciocínio e contexto longo", label: "GLM 5.3 Ultra", minPlan: "ultra", tier: "ultra", override: "z-ai/glm-5.3:free" }
 ];
 function selectedModel(id) {
   if (id === undefined || id === null || id === "") return MODEL_CATALOG[0];
@@ -328,9 +328,9 @@ app.get("/api/health", (_req, res) => {
     providerLabel: config.providerLabel,
     model: config.model,
     proConfigured: aiConfig("pro").configured,
-    astraConfigured: Boolean(process.env.ASTRA_MODEL && astra.configured),
-    astraProvider: process.env.ASTRA_MODEL && astra.configured ? astra.provider : null,
-    astraModel: process.env.ASTRA_MODEL && astra.configured ? astra.model : null,
+    astraConfigured: astra.configured,
+    astraProvider: astra.configured ? astra.provider : null,
+    astraModel: astra.configured ? astra.model : null,
     paymentsEnabled: process.env.PAYMENTS_ENABLED === "true"
   });
 });
