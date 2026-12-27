@@ -54,6 +54,14 @@ textarea::placeholder{color:#788297}
 .send:hover{filter:brightness(1.12);transform:translateY(-1px)}.send:disabled{opacity:.45;cursor:not-allowed}
 .footnote{text-align:center;color:#687286;font-size:10px;margin:9px auto 0}
 .hidden{display:none!important}
+.auth-gate{position:fixed;inset:0;z-index:100;background:rgba(5,7,13,.88);backdrop-filter:blur(14px);display:grid;place-items:center;padding:18px}
+.auth-box{width:min(100%,410px);border:1px solid #343b50;background:linear-gradient(150deg,#191e2e,#101521);border-radius:18px;padding:25px;box-shadow:0 25px 80px rgba(0,0,0,.5)}
+.auth-box h2{font-size:23px;margin:0 0 8px}.auth-box p{color:var(--muted);font-size:12px;line-height:1.6;margin:0 0 18px}
+.auth-box input{width:100%;padding:12px 13px;border:1px solid #343b50;border-radius:10px;background:#0d1220;color:white;margin:0 0 10px;outline:none}
+.auth-box input:focus{border-color:#8d79d4}.auth-submit{width:100%;padding:12px;border:0;border-radius:10px;background:linear-gradient(120deg,#a68aff,#6e78df);color:white;font-weight:750;margin-top:4px}
+.auth-switch{width:100%;border:0;background:transparent;color:#c2b3ff;padding:13px 0 0;font-size:12px}
+.auth-message{min-height:18px;color:#ffc5cd;font-size:11px;margin-top:10px}
+.account-tools{display:flex;align-items:center;gap:10px}.account-email{font-size:11px;color:#b7bfd0;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.logout{border:1px solid var(--line);background:#151a29;color:#c8cddd;border-radius:8px;padding:7px 9px;font-size:11px}
 @media(max-width:760px){.app{grid-template-columns:1fr}.mobile-menu{display:block}.sidebar{display:flex;position:fixed;z-index:30;left:0;top:0;bottom:0;width:min(290px,85vw);transform:translateX(-105%);transition:transform .22s ease;box-shadow:18px 0 50px rgba(0,0,0,.4)}.sidebar.open{transform:translateX(0)}.plan-grid{grid-template-columns:1fr}.product-plan{min-height:unset}.topbar{height:58px;padding:0 16px}.mobile-brand{display:block}.top-left{gap:9px}.content{padding:30px 16px 12px}.welcome{margin:26px auto 25px}h1{letter-spacing:-1.1px}.cards{gap:9px}.prompt-card{padding:13px;min-height:108px}.composer-wrap{padding:10px 12px 14px}.status{font-size:10px}.model-pill{font-size:10px;padding:6px 9px}}
 @media(max-width:390px){.cards{grid-template-columns:1fr}.prompt-card{min-height:unset}.subtitle{font-size:13px}}
 </style>
@@ -72,7 +80,7 @@ textarea::placeholder{color:#788297}
   <div class="side-bottom"><button class="plan-open" id="openPlans" type="button"><span class="nav-icon">✦</span><span>Planos e recursos avançados</span></button><div class="plan-card"><div class="plan-title">Seu espaço de criação</div><div class="plan-desc">Explore ideias, desenvolva projetos e transforme conceitos em conteúdo.</div><span class="plan-link">IA Academy AI</span></div></div>
 </aside>
 <section class="main">
-<header class="topbar"><div class="top-left"><button class="mobile-menu" id="mobileMenu" type="button" aria-label="Abrir menu">☰</button><div class="mobile-brand">IA Academy AI</div><span class="model-pill">Chat 5.6 · Padrão</span></div><div class="status"><span class="dot" id="dot"></span><span id="status">Conectando ao servidor…</span></div></header>
+<header class="topbar"><div class="top-left"><button class="mobile-menu" id="mobileMenu" type="button" aria-label="Abrir menu">☰</button><div class="mobile-brand">IA Academy AI</div><span class="model-pill">Chat 5.6 · Padrão</span></div><div class="account-tools"><span class="account-email" id="accountEmail"></span><button class="logout" id="logout" type="button">Sair</button><div class="status"><span class="dot" id="dot"></span><span id="status">Conectando…</span></div></div></header>
 <main class="content">
   <section class="welcome" id="welcome"><div class="eyebrow">Seu laboratório de ideias</div><h1>O que vamos <span class="gradient">criar hoje?</span></h1><p class="subtitle">Um espaço para pensar, escrever, planejar e transformar suas ideias em projetos reais.</p></section>
   <section class="cards" id="cards">
@@ -86,10 +94,64 @@ textarea::placeholder{color:#788297}
 <div class="composer-wrap"><form class="composer" id="form"><textarea id="input" rows="1" placeholder="Pergunte alguma coisa à IA Academy…" maxlength="12000" required></textarea><button class="send" id="send" type="submit" aria-label="Enviar mensagem">↑</button></form><div class="footnote">A IA pode cometer erros. Confira informações importantes.</div></div>
 </section>
 </div>
+<div class="auth-gate hidden" id="authGate">
+  <form class="auth-box" id="authForm">
+    <div class="brand" style="padding:0;margin-bottom:18px"><div class="brand-mark">IA</div><div><div class="brand-name">IA Academy AI</div><div class="brand-sub">Sua conta</div></div></div>
+    <h2 id="authTitle">Entrar na sua conta</h2>
+    <p id="authIntro">Acesse suas conversas e recursos da IA Academy AI.</p>
+    <input id="authName" type="text" maxlength="80" placeholder="Seu nome" autocomplete="name" class="hidden">
+    <input id="authEmail" type="email" maxlength="254" placeholder="E-mail" autocomplete="email" required>
+    <input id="authPassword" type="password" minlength="8" maxlength="128" placeholder="Senha (mínimo 8 caracteres)" autocomplete="current-password" required>
+    <button class="auth-submit" id="authSubmit" type="submit">Entrar</button>
+    <button class="auth-switch" id="authSwitch" type="button">Ainda não tem conta? Criar cadastro</button>
+    <div class="auth-message" id="authMessage" aria-live="polite"></div>
+  </form>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 const plansView=document.getElementById('plansView'),mobileMenu=document.getElementById('mobileMenu'),sidebar=document.getElementById('sidebar');
 const chat=document.getElementById('chat'),form=document.getElementById('form'),input=document.getElementById('input'),send=document.getElementById('send'),statusEl=document.getElementById('status'),dot=document.getElementById('dot'),welcome=document.getElementById('welcome'),cards=document.getElementById('cards');
 let history=[];
+let authSession=null;
+let signupMode=false;
+const authGate=document.getElementById('authGate');
+const authForm=document.getElementById('authForm');
+const authMessage=document.getElementById('authMessage');
+const authName=document.getElementById('authName');
+const authTitle=document.getElementById('authTitle');
+const authIntro=document.getElementById('authIntro');
+const authSubmit=document.getElementById('authSubmit');
+const authSwitch=document.getElementById('authSwitch');
+const authClient=window.supabase.createClient('https://oamnwgvitxsessndtsox.supabase.co','sb_publishable__uSvyBrndpjQ5C_1dvQKgw_Q-aG5ZX_');
+function renderAuth(){
+ authGate.classList.toggle('hidden',!!authSession);
+ authTitle.textContent=signupMode?'Criar sua conta':'Entrar na sua conta';
+ authIntro.textContent=signupMode?'Crie sua conta para salvar conversas e usar seus recursos.':'Acesse suas conversas e recursos da IA Academy AI.';
+ authName.classList.toggle('hidden',!signupMode);
+ authName.required=signupMode;
+ authSubmit.textContent=signupMode?'Criar conta':'Entrar';
+ authSwitch.textContent=signupMode?'Já tem conta? Entrar':'Ainda não tem conta? Criar cadastro';
+}
+authSwitch.onclick=()=>{signupMode=!signupMode;authMessage.textContent='';renderAuth();};
+authForm.onsubmit=async e=>{
+ e.preventDefault();authSubmit.disabled=true;authMessage.textContent='Aguarde…';
+ const email=document.getElementById('authEmail').value.trim();
+ const password=document.getElementById('authPassword').value;
+ try{
+  const result=signupMode
+   ? await authClient.auth.signUp({email,password,options:{data:{name:authName.value.trim()}}})
+   : await authClient.auth.signInWithPassword({email,password});
+  if(result.error)throw result.error;
+  if(signupMode&&!result.data.session){authMessage.textContent='Cadastro recebido. Confira seu e-mail para confirmar a conta e depois entre.';return;}
+  authSession=result.data.session;renderAuth();authMessage.textContent='';
+  const account=document.getElementById('accountEmail');if(account)account.textContent=result.data.user?.email||email;
+ }catch(err){authMessage.textContent=err.message||'Não foi possível autenticar.';}
+ finally{authSubmit.disabled=false;}
+};
+authClient.auth.onAuthStateChange((_event,session)=>{authSession=session;renderAuth();const account=document.getElementById('accountEmail');if(account)account.textContent=session?.user?.email||'';});
+(async()=>{const {data}=await authClient.auth.getSession();authSession=data.session;renderAuth();const account=document.getElementById('accountEmail');if(account)account.textContent=authSession?.user?.email||'';})();
+async function authHeaders(){const {data}=await authClient.auth.getSession();authSession=data.session;if(!authSession)throw new Error('Entre na sua conta para continuar.');return {'Content-Type':'application/json','Authorization':'Bearer '+authSession.access_token};}
+document.getElementById('logout').onclick=async()=>{await authClient.auth.signOut();authSession=null;renderAuth();};
 function add(role,text){const d=document.createElement('div');d.className='msg '+role;d.textContent=text;chat.appendChild(d);chat.scrollTop=chat.scrollHeight;return d;}
 function showPlans(){welcome.classList.add('hidden');cards.classList.add('hidden');chat.classList.add('hidden');plansView.classList.remove('hidden');sidebar.classList.remove('open');}
 function showChat(){plansView.classList.add('hidden');chat.classList.remove('hidden');if(!history.length){welcome.classList.remove('hidden');cards.classList.remove('hidden');}}
@@ -103,7 +165,7 @@ input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventD
 form.onsubmit=async e=>{
  e.preventDefault();const text=input.value.trim();if(!text)return;
  welcome.classList.add('hidden');cards.classList.add('hidden');input.value='';input.style.height='auto';add('user',text);history.push({role:'user',content:text});send.disabled=true;const wait=add('assistant','Preparando resposta…');const payload=JSON.stringify({messages:history.slice(-12)});
- try{let reply='';try{const r=await fetch('/api/chat/stream',{method:'POST',headers:{'Content-Type':'application/json'},body:payload});if(!r.ok||!r.body)throw new Error(((await r.json().catch(()=>({}))).error)||('Erro '+r.status));const reader=r.body.getReader(),dec=new TextDecoder();let buf='';while(true){const {done,value}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});const parts=buf.split('\n\n');buf=parts.pop();for(const part of parts){if(!part.startsWith('data:'))continue;const data=JSON.parse(part.slice(5));if(data.error)throw new Error(data.error);if(data.delta){reply+=data.delta;wait.textContent=reply;chat.scrollTop=chat.scrollHeight;}}}if(!reply)throw new Error('Resposta vazia');}catch(streamErr){if(reply)throw streamErr;const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:payload});const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||streamErr.message);reply=data.reply;wait.textContent=reply;}history.push({role:'assistant',content:reply});}
+ try{let reply='';try{const r=await fetch('/api/chat/stream',{method:'POST',headers:await authHeaders(),body:payload});if(!r.ok||!r.body)throw new Error(((await r.json().catch(()=>({}))).error)||('Erro '+r.status));const reader=r.body.getReader(),dec=new TextDecoder();let buf='';while(true){const {done,value}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});const parts=buf.split('\n\n');buf=parts.pop();for(const part of parts){if(!part.startsWith('data:'))continue;const data=JSON.parse(part.slice(5));if(data.error)throw new Error(data.error);if(data.delta){reply+=data.delta;wait.textContent=reply;chat.scrollTop=chat.scrollHeight;}}}if(!reply)throw new Error('Resposta vazia');}catch(streamErr){if(reply)throw streamErr;const r=await fetch('/api/chat',{method:'POST',headers:await authHeaders(),body:payload});const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||streamErr.message);reply=data.reply;wait.textContent=reply;}history.push({role:'assistant',content:reply});}
  catch(err){wait.className='msg error';wait.textContent='Não foi possível concluir: '+err.message;history.pop();}
  send.disabled=false;input.focus();
 };
