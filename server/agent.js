@@ -90,8 +90,8 @@ function buildRequest({ messages, projectContext = "" }, stream) {
         ...recent.map(({ role, content }) => ({ role, content }))],
       max_tokens: longTask ? 900 : 450,
       stream,
-      ...(config.provider === "openrouter" && !env("OPENROUTER_MODEL")
-        ? { models: [config.model, "nvidia/nemotron-3.5-lightning:free", "openrouter/free"] }
+      ...(config.provider === "openrouter" && (!env("OPENROUTER_MODEL") || config.model === "openrouter/free")
+        ? { model: "liquid/lfm-3-1.7b:free", models: ["liquid/lfm-3-1.7b:free", "nvidia/nemotron-3.5-lightning:free", "openrouter/free"] }
         : {})
     }
   };
