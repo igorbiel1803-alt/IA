@@ -74,3 +74,27 @@ A autenticação depende das configurações de e-mail e URLs permitidas no Supa
 - `GET /api/health` informa se o modelo Pro e o Astra estão configurados, sem expor segredos.
 
 O servidor escolhe o modelo a partir do plano lido do perfil autenticado no banco. Nunca confia em um campo `plan` enviado pelo navegador.
+
+## Mercado Pago (ativação pelo responsável adulto)
+
+Integração pronta e desligada por padrão: cartão vira assinatura mensal recorrente
+(preapproval), Pix libera 1 mês pré-pago via Checkout Pro (renovação manual).
+O plano só libera quando o webhook assinado confirma e o servidor consulta o
+pagamento/assinatura na API do Mercado Pago. Cancelamento para a renovação no cartão.
+
+Passo exato para ativar (conta de adulto responsável, nunca mandar chave no chat):
+
+1. Mercado Pago Developers > Suas integrações > criar/abrir aplicação de produção.
+2. Webhooks > Configurar notificações: URL
+   `https://ia-academy-ai-core.onrender.com/api/payments/webhook`, eventos
+   Pagamentos, Assinaturas (subscription_preapproval) e Pagamento recorrente
+   (subscription_authorized_payment). Salvar e copiar a assinatura secreta.
+3. Render > ia-academy-ai-core > Environment, cadastrar:
+   `PAYMENT_PROVIDER=mercado_pago`,
+   `MERCADO_PAGO_ACCESS_TOKEN` (Access Token de produção),
+   `MERCADO_PAGO_WEBHOOK_SECRET` (assinatura secreta do webhook),
+   `SUPABASE_SERVICE_ROLE_KEY` (Supabase > Settings > API > service_role),
+   `APP_BASE_URL=https://ia-academy-ai-core.onrender.com`.
+4. Só então mudar `PAYMENTS_ENABLED=true` e tocar Save, rebuild, and deploy.
+5. Conferir `GET /api/health`: `paymentsEnabled:true`. Fazer uma compra de teste
+   real de baixo valor somente com autorização do responsável e conferir o plano.

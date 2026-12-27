@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { rateLimit } from "express-rate-limit";
 import crypto from "node:crypto";
+import { paymentConfig, createMercadoPagoCheckout, verifyMercadoPagoSignature, fetchMercadoPagoEvent, mpRequest } from "./payments.js";
 import { runCoreAgent, streamCoreAgent, runProAgent, streamProAgent, runAstraAgent, streamAstraAgent, aiConfig, FREE_KEY_ENVS } from "./agent.js";
 
 const app = express();
@@ -267,62 +268,63 @@ app.get("/api/admin/overview", async (req, res) => {
     service: "IA Academy AI Core", provider: config.provider, model: config.model,
     proConfigured: aiConfig("pro").configured,
     astraConfigured: Boolean(process.env.ASTRA_MODEL && aiConfig("astra").configured),
-    paymentsEnabled: process.env.PAYMENTS_ENABLED === "true",
+    paymentsEnabled: paymentConfig().enabled,
+    paymentProvider: "mercado_pago",
     plans: PLAN_CATALOG,
     models: MODEL_CATALOG.map(({ id, label, description, minPlan }) => ({ id, label, description, minPlan }))
   });
 });
 
-// Pagamentos preparados, mas DESLIGADOS por padrão: nenhuma cobrança sem
-// PAYMENTS_ENABLED=true, provedor contratado pelo responsável e chaves no Render.
+// Mercado Pago preparado e DESLIGADO até o responsável adulto cadastrar as
+// chaves no Render e ligar PAYMENTS_ENABLED=true. Nunca cobra sem isso.
 app.post("/api/payments/checkout", async (req, res) => {
   const auth = await authenticateRequest(req);
   if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
   const plan = PLAN_CATALOG.find(p => p.id === req.body?.planId && p.price_brl_cents > 0);
   if (!plan) return res.status(400).json({ error: "Plano inválido." });
-  if (process.env.PAYMENTS_ENABLED !== "true" || !process.env.PAYMENT_PROVIDER)
-    return res.status(503).json({ error: "Checkout ainda não está ativo. Nenhuma cobrança foi feita.", plan: plan.id });
-  return res.status(503).json({ error: "Provedor de pagamentos ainda não integrado. Nenhuma cobrança foi feita.", plan: plan.id });
+  const method = req.body?.method === "pix" ? "pix" : "card";
+  const config = paymentConfig();
+  if (!config.enabled)
+    return res.status(503).json({ error: "Mercado Pago ainda não ativado no servidor. Nenhuma cobrança foi feita.", plan: plan.id });
+  try {
+    const checkout = await createMercadoPagoCheckout(config, { plan, user: auth.user, method });
+    if (!checkout.checkoutUrl) throw new Error("sem link");
+    return res.json({ checkoutUrl: checkout.checkoutUrl, plan: plan.id, method,
+      recurring: checkout.recurring,
+      message: method === "pix" ? "Pix libera 1 mês após aprovação." : "Assinatura mensal no cartão." });
+  } catch (error) {
+    console.error("Mercado Pago checkout failed:", error.status || error.message);
+    return res.status(502).json({ error: "Não foi possível abrir o Mercado Pago agora. Nenhuma cobrança foi feita." });
+  }
 });
 
 app.post("/api/payments/cancel", async (req, res) => {
   const auth = await authenticateRequest(req);
   if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
-  return res.status(503).json({ error: "Cancelamento será habilitado junto com o provedor de pagamentos. Nenhuma assinatura foi alterada." });
+  const config = paymentConfig();
+  if (!config.enabled)
+    return res.status(503).json({ error: "Pagamentos ainda não ativados. Nenhuma assinatura foi alterada." });
+  try {
+    const rows = await supabaseServiceRequest(
+      `subscriptions?select=provider_subscription_id,current_period_end,status&user_id=eq.${encodeURIComponent(auth.user.id)}&provider=eq.mercado_pago&status=eq.active&order=updated_at.desc&limit=1`);
+    const sub = rows?.[0];
+    if (!sub?.provider_subscription_id)
+      return res.status(404).json({ error: "Nenhuma assinatura ativa no cartão encontrada. Pix é pré-pago e não renova sozinho." });
+    await mpRequest(config, `/preapproval/${encodeURIComponent(sub.provider_subscription_id)}`, {
+      method: "PUT", body: JSON.stringify({ status: "cancelled" }) });
+    await supabaseServiceRequest(
+      `subscriptions?provider=eq.mercado_pago&provider_subscription_id=eq.${encodeURIComponent(sub.provider_subscription_id)}`, {
+      method: "PATCH", headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({ status: "canceled", canceled_at: new Date().toISOString(),
+        updated_at: new Date().toISOString() }) });
+    return res.json({ canceled: true, currentPeriodEnd: sub.current_period_end || null,
+      message: "Renovação cancelada. O plano segue até o fim do período já pago." });
+  } catch (error) {
+    console.error("Mercado Pago cancel failed:", error.status || error.message);
+    return res.status(502).json({ error: "Não foi possível cancelar agora. Tente novamente." });
+  }
 });
 
-// Webhook: só muda plano com assinatura HMAC válida, provedor configurado e
-// chave privilegiada do Supabase no servidor. Sem isso fica desligado (503),
-// nunca libera plano por clique no navegador nem cobra ninguém.
-function paymentEventPlan(body) {
-  const planId = body?.planId || body?.plan_id || body?.metadata?.planId || body?.metadata?.plan_id ||
-    body?.data?.object?.metadata?.planId || body?.data?.object?.metadata?.plan_id;
-  return planId in PLAN_RANK && planId !== "free" ? planId : null;
-}
-function normalizePaymentEvent(body) {
-  const obj = body?.data?.object || body?.data || body || {};
-  const type = String(body?.type || body?.event || body?.event_type || "").toLowerCase();
-  const status = String(obj?.status || body?.status || "").toLowerCase();
-  const userId = body?.userId || body?.user_id || body?.metadata?.userId || body?.metadata?.user_id ||
-    obj?.metadata?.userId || obj?.metadata?.user_id || obj?.client_reference_id || null;
-  const paid = ["checkout.session.completed","invoice.paid","invoice.payment_succeeded",
-    "payment.succeeded","payment.approved","subscription.activated","subscription.created",
-    "customer.subscription.created"].includes(type) || ["paid","approved","active"].includes(status);
-  const canceled = ["customer.subscription.deleted","subscription.canceled","subscription.cancelled",
-    "subscription.deleted","payment.refunded","charge.refunded"].includes(type) ||
-    ["canceled","cancelled","refunded"].includes(status);
-  const pastDue = ["invoice.payment_failed","payment.failed"].includes(type) || status === "past_due";
-  return {
-    id: String(body?.id || body?.event_id || obj?.id || ""),
-    type: type || status || "unknown", userId,
-    planId: paymentEventPlan(body),
-    providerSubscriptionId: obj?.subscription || obj?.subscription_id || body?.subscription_id || null,
-    currentPeriodEnd: obj?.current_period_end
-      ? new Date(Number(obj.current_period_end) * 1000).toISOString()
-      : (obj?.current_period_end_iso || body?.current_period_end || null),
-    action: canceled ? "cancel" : pastDue ? "past_due" : paid ? "activate" : null
-  };
-}
 async function supabaseServiceRequest(path, options = {}) {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
   const response = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
@@ -334,62 +336,54 @@ async function supabaseServiceRequest(path, options = {}) {
   if (!response.ok) throw new Error(`Supabase recusou a atualização do plano (${response.status}).`);
   return raw ? JSON.parse(raw) : null;
 }
+
+// Webhook Mercado Pago: valida x-signature, consulta o recurso na API e só
+// então libera/rebaixa. Corpo do aviso nunca libera plano sozinho.
 app.post("/api/payments/webhook", async (req, res) => {
-  const secret = process.env.PAYMENT_WEBHOOK_SECRET || "";
-  const provider = process.env.PAYMENT_PROVIDER || "";
-  if (process.env.PAYMENTS_ENABLED !== "true" || !provider || !secret ||
-      !process.env.SUPABASE_SERVICE_ROLE_KEY)
-    return res.status(503).json({ error: "Webhook de pagamentos não configurado.", applied: false });
+  const config = paymentConfig();
+  if (!config.enabled)
+    return res.status(503).json({ error: "Webhook Mercado Pago não configurado.", applied: false });
   const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.from(JSON.stringify(req.body || {}));
-  const signature = String(req.get("x-payment-signature") || "").replace(/^sha256=/, "");
-  const expected = crypto.createHmac("sha256", secret).update(raw).digest("hex");
-  const ok = signature.length === expected.length &&
-    crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
-  if (!ok) return res.status(401).json({ error: "Assinatura inválida.", applied: false });
-  let body;
-  try { body = JSON.parse(raw.toString("utf8") || "{}"); }
-  catch { return res.status(400).json({ error: "Evento inválido.", applied: false }); }
-  const event = normalizePaymentEvent(body);
-  if (!event.id || !event.action)
-    return res.status(202).json({ received: true, applied: false, note: "Evento sem ação de plano." });
-  if (!/^[0-9a-f-]{36}$/i.test(event.userId || ""))
-    return res.status(400).json({ error: "Evento sem usuário válido.", applied: false });
-  if (event.action === "activate" && !event.planId)
-    return res.status(400).json({ error: "Evento pago sem plano válido.", applied: false });
+  let body = {};
+  try { body = JSON.parse(raw.toString("utf8") || "{}"); } catch { /* id pode vir na URL */ }
+  const type = String(req.query.type || body.type || body.topic || "").toLowerCase();
+  const dataId = String(req.query["data.id"] || body.data?.id || body.id || "");
+  if (!verifyMercadoPagoSignature({ secret: config.webhookSecret,
+      xSignature: req.get("x-signature"), xRequestId: req.get("x-request-id"), dataId }))
+    return res.status(401).json({ error: "Assinatura inválida.", applied: false });
   try {
-    // Idempotência: mesmo evento do provedor nunca libera duas vezes.
+    const event = await fetchMercadoPagoEvent(config, type, dataId, PLAN_CATALOG);
+    if (!event?.action)
+      return res.status(202).json({ received: true, applied: false, note: "Evento sem ação de plano." });
+    if (!event.userId || (event.action === "activate" && !event.planId))
+      return res.status(400).json({ error: "Evento sem usuário/plano válido.", applied: false });
     const inserted = await supabaseServiceRequest("payment_events?on_conflict=provider,provider_event_id", {
       method: "POST",
       headers: { Prefer: "resolution=ignore-duplicates,return=representation" },
-      body: JSON.stringify({ provider, provider_event_id: event.id,
-        event_type: event.type, payload: body })
+      body: JSON.stringify({ provider: "mercado_pago", provider_event_id: event.id,
+        event_type: event.type, payload: { status: event.status, planId: event.planId } })
     });
     if (Array.isArray(inserted) && inserted.length === 0)
       return res.status(200).json({ received: true, applied: false, duplicate: true });
-    const planId = event.action === "activate" ? event.planId
-      : event.action === "past_due" ? (event.planId || "free") : "free";
-    const subStatus = event.action === "activate" ? "active"
-      : event.action === "past_due" ? "past_due" : "canceled";
-    await supabaseServiceRequest(event.providerSubscriptionId ? "subscriptions?on_conflict=provider,provider_subscription_id" : "subscriptions", {
+    const planId = event.action === "activate" ? event.planId : "free";
+    const subStatus = event.action === "activate" ? "active" : "canceled";
+    await supabaseServiceRequest(event.providerSubscriptionId
+      ? "subscriptions?on_conflict=provider,provider_subscription_id" : "subscriptions", {
       method: "POST",
       headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
       body: JSON.stringify({ user_id: event.userId, plan_id: planId, status: subStatus,
-        provider, provider_subscription_id: event.providerSubscriptionId,
+        provider: "mercado_pago", provider_subscription_id: event.providerSubscriptionId,
         current_period_end: event.currentPeriodEnd,
         canceled_at: subStatus === "canceled" ? new Date().toISOString() : null,
         updated_at: new Date().toISOString() })
     });
-    // profiles.plan_id é o que libera modelo/cota no servidor: pago sobe, cancelado volta ao Grátis.
-    // Falha de pagamento (past_due) não rebaixa na hora; só cancelamento/reembolso rebaixa.
-    if (event.action !== "past_due") {
-      const patch = { method: "PATCH", headers: { Prefer: "return=minimal" },
-        body: JSON.stringify({ plan_id: planId, updated_at: new Date().toISOString() }) };
-      try { await supabaseServiceRequest(`profiles?id=eq.${encodeURIComponent(event.userId)}`, patch); }
-      catch { await supabaseServiceRequest(`profiles?user_id=eq.${encodeURIComponent(event.userId)}`, patch); }
-    }
+    const patch = { method: "PATCH", headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({ plan_id: planId, updated_at: new Date().toISOString() }) };
+    try { await supabaseServiceRequest(`profiles?id=eq.${encodeURIComponent(event.userId)}`, patch); }
+    catch { await supabaseServiceRequest(`profiles?user_id=eq.${encodeURIComponent(event.userId)}`, patch); }
     return res.status(200).json({ received: true, applied: true, plan: planId, status: subStatus });
   } catch (error) {
-    console.error("Payment webhook failed:", error.message);
+    console.error("Mercado Pago webhook failed:", error.status || error.message);
     return res.status(503).json({ error: "Não foi possível aplicar o plano agora.", applied: false });
   }
 });
@@ -422,9 +416,8 @@ app.get("/api/health", (_req, res) => {
     astraConfigured: astra.configured,
     astraProvider: astra.configured ? astra.provider : null,
     astraModel: astra.configured ? astra.model : null,
-    paymentsEnabled: process.env.PAYMENTS_ENABLED === "true" &&
-      Boolean(process.env.PAYMENT_PROVIDER && process.env.PAYMENT_WEBHOOK_SECRET &&
-        process.env.SUPABASE_SERVICE_ROLE_KEY)
+    paymentsEnabled: paymentConfig().enabled,
+    paymentProvider: "mercado_pago"
   });
 });
 

@@ -8,7 +8,7 @@ let port = 3199;
 async function startServer(extraEnv = {}) {
   const p = ++port; const base = `http://127.0.0.1:${p}`;
   const env = { ...process.env, PORT: String(p) };
-  for (const k of KEY_ENVS) delete env[k];
+  for (const k of [...KEY_ENVS,"PAYMENTS_ENABLED","PAYMENT_PROVIDER","MERCADO_PAGO_ACCESS_TOKEN","MERCADO_PAGO_WEBHOOK_SECRET","PAYMENT_WEBHOOK_SECRET","SUPABASE_SERVICE_ROLE_KEY"]) delete env[k];
   Object.assign(env, extraEnv);
   const proc = spawn("node", ["server/index.js"], { env, stdio: "ignore" });
   for (let i = 0; i < 50; i++) {
@@ -161,50 +161,76 @@ test("auth: confirmação por link/código, reenvio e recuperação ligados", as
   assert.match(html, /spam\/lixo eletrônico/);
 });
 
-test("webhook simulado: pago libera plano, duplicado ignora, cancelado rebaixa", async () => {
+test("Mercado Pago simulado: checkout Pix/cartão, webhook assinado libera, duplicado ignora, cancelamento rebaixa", async () => {
   const http = await import("node:http");
   const crypto = await import("node:crypto");
-  const patches = []; const seen = new Set();
+  const patches = []; const seen = new Set(); const mpCalls = [];
+  const userId = "00000000-0000-4000-8000-000000000001";
+  let paymentStatus = "approved";
   const mock = http.createServer((req, res) => {
     let raw = ""; req.on("data", c => raw += c); req.on("end", () => {
       res.setHeader("Content-Type", "application/json");
+      const body = raw ? JSON.parse(raw) : {};
+      if (req.url === "/auth/v1/user") return res.end(JSON.stringify({ id: userId, email: "teste@exemplo.com" }));
+      if (req.url === "/preapproval" && req.method === "POST") {
+        mpCalls.push(["preapproval", body]);
+        return res.end(JSON.stringify({ id: "sub-mp-1", init_point: "https://mp.example/assinar" }));
+      }
+      if (req.url === "/checkout/preferences") {
+        mpCalls.push(["preference", body]);
+        return res.end(JSON.stringify({ id: "pref-1", init_point: "https://mp.example/pix" }));
+      }
+      if (req.url === "/v1/payments/123") return res.end(JSON.stringify({
+        id: 123, status: paymentStatus, transaction_amount: 79.9,
+        external_reference: `${userId}:pro`, date_last_updated: "2026-12-27T20:00:00Z" }));
       if (req.url.startsWith("/rest/v1/payment_events")) {
-        const body = JSON.parse(raw || "{}");
         if (seen.has(body.provider_event_id)) return res.end("[]");
         seen.add(body.provider_event_id); return res.end(JSON.stringify([body]));
       }
-      if (req.url.startsWith("/rest/v1/profiles")) { patches.push(JSON.parse(raw || "{}")); }
+      if (req.url.startsWith("/rest/v1/profiles")) patches.push(body);
       res.end("[]");
     });
   });
   await new Promise(r => mock.listen(0, "127.0.0.1", r));
   const mockBase = `http://127.0.0.1:${mock.address().port}`;
-  const secret = "segredo-de-teste";
+  const secret = "segredo-webhook-teste";
   const { proc, base } = await startServer({
-    SUPABASE_URL: mockBase, PAYMENTS_ENABLED: "true", PAYMENT_PROVIDER: "teste",
-    PAYMENT_WEBHOOK_SECRET: secret, SUPABASE_SERVICE_ROLE_KEY: "service-teste"
+    SUPABASE_URL: mockBase, PAYMENTS_ENABLED: "true", PAYMENT_PROVIDER: "mercado_pago",
+    MERCADO_PAGO_ACCESS_TOKEN: "token-teste", MERCADO_PAGO_WEBHOOK_SECRET: secret,
+    MERCADO_PAGO_API_BASE: mockBase, SUPABASE_SERVICE_ROLE_KEY: "service-teste"
   });
-  const userId = "00000000-0000-4000-8000-000000000001";
-  const send = async payload => {
-    const raw = JSON.stringify(payload);
-    const sig = crypto.createHmac("sha256", secret).update(raw).digest("hex");
-    const r = await fetch(base + "/api/payments/webhook", { method: "POST",
-      headers: { "Content-Type": "application/json", "x-payment-signature": sig }, body: raw });
+  const auth = { "Content-Type": "application/json", Authorization: "Bearer token-usuario" };
+  const sendWebhook = async () => {
+    const ts = "1766872800000", requestId = "req-teste-1";
+    const manifest = `id:123;request-id:${requestId};ts:${ts};`;
+    const v1 = crypto.createHmac("sha256", secret).update(manifest).digest("hex");
+    const r = await fetch(base + "/api/payments/webhook?data.id=123&type=payment", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-signature": `ts=${ts},v1=${v1}`, "x-request-id": requestId },
+      body: JSON.stringify({ type: "payment", data: { id: "123" } }) });
     return { status: r.status, body: await r.json() };
   };
   try {
-    const paid = { id: "evt-pago-1", type: "invoice.paid",
-      data: { object: { subscription: "sub-1", metadata: { userId, planId: "pro" } } } };
-    const a = await send(paid);
-    assert.equal(a.status, 200); assert.equal(a.body.applied, true); assert.equal(a.body.plan, "pro");
-    const dup = await send(paid);
+    const health = await (await fetch(base + "/api/health")).json();
+    assert.equal(health.paymentsEnabled, true); assert.equal(health.paymentProvider, "mercado_pago");
+    const card = await (await fetch(base + "/api/payments/checkout", { method: "POST", headers: auth,
+      body: JSON.stringify({ planId: "pro", method: "card" }) })).json();
+    assert.equal(card.checkoutUrl, "https://mp.example/assinar"); assert.equal(card.recurring, true);
+    assert.equal(mpCalls[0][1].auto_recurring.transaction_amount, 79.9);
+    const pix = await (await fetch(base + "/api/payments/checkout", { method: "POST", headers: auth,
+      body: JSON.stringify({ planId: "plus", method: "pix" }) })).json();
+    assert.equal(pix.checkoutUrl, "https://mp.example/pix"); assert.equal(pix.recurring, false);
+    assert.ok(mpCalls[1][1].payment_methods.excluded_payment_types.some(x => x.id === "credit_card"));
+    const paid = await sendWebhook();
+    assert.equal(paid.status, 200); assert.equal(paid.body.applied, true); assert.equal(paid.body.plan, "pro");
+    const dup = await sendWebhook();
     assert.equal(dup.body.duplicate, true);
-    const cancel = await send({ id: "evt-cancel-1", type: "customer.subscription.deleted",
-      data: { object: { subscription: "sub-1", metadata: { userId, planId: "pro" } } } });
-    assert.equal(cancel.body.applied, true); assert.equal(cancel.body.plan, "free");
+    paymentStatus = "refunded";
+    const refund = await sendWebhook();
+    assert.equal(refund.body.applied, true); assert.equal(refund.body.plan, "free");
     assert.deepEqual(patches.map(p => p.plan_id), ["pro", "free"]);
-    const unsigned = await fetch(base + "/api/payments/webhook", { method: "POST",
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify(paid) });
+    const unsigned = await fetch(base + "/api/payments/webhook?data.id=123&type=payment",
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
     assert.equal(unsigned.status, 401);
   } finally { proc.kill(); mock.close(); }
 });
