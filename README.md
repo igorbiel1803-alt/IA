@@ -47,3 +47,14 @@ A chave da API deve existir somente nas variáveis de ambiente do servidor. Nunc
 ## Estado atual
 
 Backend + tela de chat funcionais; a IA responde com uma chave válida de Groq/Gemini/OpenRouter (grátis) ou OpenAI configurada no servidor. Sem nenhuma chave, o servidor sobe, `/api/health` mostra `aiConfigured: false` e `/api/chat` retorna 503 explicando quais variáveis cadastrar — nenhuma resposta é simulada. Memória persistente por projeto, autenticação, limites por usuário, ferramentas e agentes especializados ainda precisam ser implementados e testados.
+
+## Academy Astra (Ultra)
+
+O núcleo suporta uma configuração separada para o modelo premium Academy Astra:
+
+- `ASTRA_PROVIDER`: `groq`, `gemini`, `openrouter` ou `openai`.
+- `ASTRA_MODEL`: identificador exato do modelo escolhido no provedor.
+- A chave do provedor correspondente permanece somente no Environment do Render (por exemplo, `OPENROUTER_API_KEY` ou `OPENAI_API_KEY`).
+- `GET /api/health` informa `astraConfigured`, `astraProvider` e `astraModel` sem expor segredos.
+
+A chamada interna `runAstraAgent` / `streamAstraAgent` está separada do modelo padrão. Ela **não é exposta ao navegador ainda**: antes disso, é obrigatório implementar login, identificar a conta e validar no servidor uma assinatura Ultra ativa. Não confiar em um campo `plan` enviado pelo navegador, pois isso permitiria liberar o plano sem pagamento.
