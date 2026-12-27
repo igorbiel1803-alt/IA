@@ -55,7 +55,7 @@ Backend + tela de chat funcionais; a IA responde com uma chave válida de Groq/G
 - Modelos comerciais Plus/Pro permanecem bloqueados até haver autenticação, assinatura verificada no servidor, cotas e modelos técnicos configurados. Definir `ACADEMY_PLUS_MODEL` e `ACADEMY_PRO_MODEL` não concede acesso a usuários.
 
 ## Banco de dados (Supabase)
-A migração `supabase/migrations/202612270001_academy_core.sql` cria a base para perfis, conversas, mensagens, projetos, assistentes próprios, assinaturas, uso, notificações e auditoria, com RLS. Ela ainda não foi aplicada a nenhum projeto Supabase. Use um projeto dedicado à IA Academy AI; não reutilize banco de outro produto. O cliente não pode editar role ou plano no próprio perfil. Escritas de assinatura, uso e auditoria devem vir de backend confiável/webhook.
+A migração `supabase/migrations/202612270001_academy_core.sql` cria perfis, conversas, mensagens, projetos, assistentes próprios, assinaturas, uso, notificações e auditoria, com RLS e grants explícitos. Ela foi aplicada ao projeto dedicado `oamnwgvitxsessndtsox` (região `sa-east-1`). O frontend usa somente a publishable key pública; nunca inclua service-role/secret key no navegador ou GitHub. O usuário só pode editar preferências do próprio perfil; mensagens também precisam pertencer a uma conversa própria. Escritas de assinatura, uso e auditoria devem vir de backend confiável/webhook. O frontend oferece cadastro/login por e-mail e senha e persiste conversas quando o usuário está autenticado; a confirmação de e-mail depende das URLs permitidas no painel Supabase.
 
 ## CI
 O workflow `.github/workflows/ci.yml` executa `npm test` em pull requests e pushes para main.
