@@ -135,7 +135,7 @@ alter table public.notifications enable row level security;
 alter table public.audit_logs enable row level security;
 
 create policy "profiles_select_own" on public.profiles for select to authenticated using (id = (select auth.uid()));
-create policy "profiles_update_own" on public.profiles for update to authenticated using (id = (select auth.uid())) with check (id = (select auth.uid()));
+create policy "profiles_update_own" on public.profiles for update to authenticated using (id = (select auth.uid())) with check (id = (select auth.uid()));\n-- A user may edit preferences, but never grant themselves admin/owner or a paid plan.\nrevoke update on public.profiles from authenticated;\ngrant update (display_name, response_style, theme, memory_enabled) on public.profiles to authenticated;
 create policy "conversations_own" on public.conversations for all to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 create policy "messages_own" on public.messages for all to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 create policy "projects_own" on public.projects for all to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
