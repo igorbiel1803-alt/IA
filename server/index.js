@@ -49,6 +49,8 @@ app.use((req, res, next) => cors({
   }
 })(req, res, next));
 
+// Webhook precisa do corpo bruto para validar a assinatura HMAC do provedor.
+app.use("/api/payments/webhook", express.raw({ type: "*/*", limit: "1mb" }));
 app.use(express.json({ limit: "1mb" }));
 
 // Supabase public project settings. Publishable keys are designed for browser use;
@@ -289,18 +291,107 @@ app.post("/api/payments/cancel", async (req, res) => {
   return res.status(503).json({ error: "Cancelamento será habilitado junto com o provedor de pagamentos. Nenhuma assinatura foi alterada." });
 });
 
-// Webhook: só aceita evento com assinatura HMAC válida; nunca muda plano sem
-// confirmação do provedor e sem a chave privilegiada configurada no servidor.
-app.post("/api/payments/webhook", (req, res) => {
+// Webhook: só muda plano com assinatura HMAC válida, provedor configurado e
+// chave privilegiada do Supabase no servidor. Sem isso fica desligado (503),
+// nunca libera plano por clique no navegador nem cobra ninguém.
+function paymentEventPlan(body) {
+  const planId = body?.planId || body?.plan_id || body?.metadata?.planId || body?.metadata?.plan_id ||
+    body?.data?.object?.metadata?.planId || body?.data?.object?.metadata?.plan_id;
+  return planId in PLAN_RANK && planId !== "free" ? planId : null;
+}
+function normalizePaymentEvent(body) {
+  const obj = body?.data?.object || body?.data || body || {};
+  const type = String(body?.type || body?.event || body?.event_type || "").toLowerCase();
+  const status = String(obj?.status || body?.status || "").toLowerCase();
+  const userId = body?.userId || body?.user_id || body?.metadata?.userId || body?.metadata?.user_id ||
+    obj?.metadata?.userId || obj?.metadata?.user_id || obj?.client_reference_id || null;
+  const paid = ["checkout.session.completed","invoice.paid","invoice.payment_succeeded",
+    "payment.succeeded","payment.approved","subscription.activated","subscription.created",
+    "customer.subscription.created"].includes(type) || ["paid","approved","active"].includes(status);
+  const canceled = ["customer.subscription.deleted","subscription.canceled","subscription.cancelled",
+    "subscription.deleted","payment.refunded","charge.refunded"].includes(type) ||
+    ["canceled","cancelled","refunded"].includes(status);
+  const pastDue = ["invoice.payment_failed","payment.failed"].includes(type) || status === "past_due";
+  return {
+    id: String(body?.id || body?.event_id || obj?.id || ""),
+    type: type || status || "unknown", userId,
+    planId: paymentEventPlan(body),
+    providerSubscriptionId: obj?.subscription || obj?.subscription_id || body?.subscription_id || null,
+    currentPeriodEnd: obj?.current_period_end
+      ? new Date(Number(obj.current_period_end) * 1000).toISOString()
+      : (obj?.current_period_end_iso || body?.current_period_end || null),
+    action: canceled ? "cancel" : pastDue ? "past_due" : paid ? "activate" : null
+  };
+}
+async function supabaseServiceRequest(path, options = {}) {
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    ...options,
+    headers: { apikey: key, Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json", ...(options.headers || {}) }
+  });
+  const raw = await response.text();
+  if (!response.ok) throw new Error(`Supabase recusou a atualização do plano (${response.status}).`);
+  return raw ? JSON.parse(raw) : null;
+}
+app.post("/api/payments/webhook", async (req, res) => {
   const secret = process.env.PAYMENT_WEBHOOK_SECRET || "";
-  if (!secret) return res.status(503).json({ error: "Webhook de pagamentos não configurado." });
-  const signature = String(req.get("x-payment-signature") || "");
-  const expected = crypto.createHmac("sha256", secret).update(JSON.stringify(req.body || {})).digest("hex");
+  const provider = process.env.PAYMENT_PROVIDER || "";
+  if (process.env.PAYMENTS_ENABLED !== "true" || !provider || !secret ||
+      !process.env.SUPABASE_SERVICE_ROLE_KEY)
+    return res.status(503).json({ error: "Webhook de pagamentos não configurado.", applied: false });
+  const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.from(JSON.stringify(req.body || {}));
+  const signature = String(req.get("x-payment-signature") || "").replace(/^sha256=/, "");
+  const expected = crypto.createHmac("sha256", secret).update(raw).digest("hex");
   const ok = signature.length === expected.length &&
     crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
-  if (!ok) return res.status(401).json({ error: "Assinatura inválida." });
-  return res.status(202).json({ received: true, applied: false,
-    note: "Evento autenticado; aplicação ao plano aguarda integração do provedor." });
+  if (!ok) return res.status(401).json({ error: "Assinatura inválida.", applied: false });
+  let body;
+  try { body = JSON.parse(raw.toString("utf8") || "{}"); }
+  catch { return res.status(400).json({ error: "Evento inválido.", applied: false }); }
+  const event = normalizePaymentEvent(body);
+  if (!event.id || !event.action)
+    return res.status(202).json({ received: true, applied: false, note: "Evento sem ação de plano." });
+  if (!/^[0-9a-f-]{36}$/i.test(event.userId || ""))
+    return res.status(400).json({ error: "Evento sem usuário válido.", applied: false });
+  if (event.action === "activate" && !event.planId)
+    return res.status(400).json({ error: "Evento pago sem plano válido.", applied: false });
+  try {
+    // Idempotência: mesmo evento do provedor nunca libera duas vezes.
+    const inserted = await supabaseServiceRequest("payment_events?on_conflict=provider,provider_event_id", {
+      method: "POST",
+      headers: { Prefer: "resolution=ignore-duplicates,return=representation" },
+      body: JSON.stringify({ provider, provider_event_id: event.id,
+        event_type: event.type, payload: body })
+    });
+    if (Array.isArray(inserted) && inserted.length === 0)
+      return res.status(200).json({ received: true, applied: false, duplicate: true });
+    const planId = event.action === "activate" ? event.planId
+      : event.action === "past_due" ? (event.planId || "free") : "free";
+    const subStatus = event.action === "activate" ? "active"
+      : event.action === "past_due" ? "past_due" : "canceled";
+    await supabaseServiceRequest(event.providerSubscriptionId ? "subscriptions?on_conflict=provider,provider_subscription_id" : "subscriptions", {
+      method: "POST",
+      headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+      body: JSON.stringify({ user_id: event.userId, plan_id: planId, status: subStatus,
+        provider, provider_subscription_id: event.providerSubscriptionId,
+        current_period_end: event.currentPeriodEnd,
+        canceled_at: subStatus === "canceled" ? new Date().toISOString() : null,
+        updated_at: new Date().toISOString() })
+    });
+    // profiles.plan_id é o que libera modelo/cota no servidor: pago sobe, cancelado volta ao Grátis.
+    // Falha de pagamento (past_due) não rebaixa na hora; só cancelamento/reembolso rebaixa.
+    if (event.action !== "past_due") {
+      const patch = { method: "PATCH", headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({ plan_id: planId, updated_at: new Date().toISOString() }) };
+      try { await supabaseServiceRequest(`profiles?id=eq.${encodeURIComponent(event.userId)}`, patch); }
+      catch { await supabaseServiceRequest(`profiles?user_id=eq.${encodeURIComponent(event.userId)}`, patch); }
+    }
+    return res.status(200).json({ received: true, applied: true, plan: planId, status: subStatus });
+  } catch (error) {
+    console.error("Payment webhook failed:", error.message);
+    return res.status(503).json({ error: "Não foi possível aplicar o plano agora.", applied: false });
+  }
 });
 
 app.get("/api/config", (_req, res) => {
@@ -331,7 +422,9 @@ app.get("/api/health", (_req, res) => {
     astraConfigured: astra.configured,
     astraProvider: astra.configured ? astra.provider : null,
     astraModel: astra.configured ? astra.model : null,
-    paymentsEnabled: process.env.PAYMENTS_ENABLED === "true"
+    paymentsEnabled: process.env.PAYMENTS_ENABLED === "true" &&
+      Boolean(process.env.PAYMENT_PROVIDER && process.env.PAYMENT_WEBHOOK_SECRET &&
+        process.env.SUPABASE_SERVICE_ROLE_KEY)
   });
 });
 

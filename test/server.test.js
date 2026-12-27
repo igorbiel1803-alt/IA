@@ -147,3 +147,64 @@ test("script da página compila e botões/menu/planos estão ligados", async () 
   assert.match(html, /Gemma 4 31B \(plano Pro\)/); assert.match(html, /GLM 5\.3 Ultra/); assert.match(html, /Gemma 4 26B/);
   assert.match(html, /data-plan-id="ultra"/);
 });
+
+test("auth: confirmação por link/código, reenvio e recuperação ligados", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { Script } = await import("node:vm");
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  new Script(html.split("<script>\n")[1].split("</script>")[0]);
+  assert.match(html, /emailRedirectTo:window\.location\.origin/);
+  assert.match(html, /auth\.resend\(\{type:'signup'/);
+  assert.match(html, /auth\.verifyOtp/);
+  assert.match(html, /id="authCode"/); assert.match(html, /id="resendConfirmation"/);
+  assert.match(html, /PASSWORD_RECOVERY/); assert.match(html, /auth\.updateUser\(\{password\}\)/);
+  assert.match(html, /spam\/lixo eletrônico/);
+});
+
+test("webhook simulado: pago libera plano, duplicado ignora, cancelado rebaixa", async () => {
+  const http = await import("node:http");
+  const crypto = await import("node:crypto");
+  const patches = []; const seen = new Set();
+  const mock = http.createServer((req, res) => {
+    let raw = ""; req.on("data", c => raw += c); req.on("end", () => {
+      res.setHeader("Content-Type", "application/json");
+      if (req.url.startsWith("/rest/v1/payment_events")) {
+        const body = JSON.parse(raw || "{}");
+        if (seen.has(body.provider_event_id)) return res.end("[]");
+        seen.add(body.provider_event_id); return res.end(JSON.stringify([body]));
+      }
+      if (req.url.startsWith("/rest/v1/profiles")) { patches.push(JSON.parse(raw || "{}")); }
+      res.end("[]");
+    });
+  });
+  await new Promise(r => mock.listen(0, "127.0.0.1", r));
+  const mockBase = `http://127.0.0.1:${mock.address().port}`;
+  const secret = "segredo-de-teste";
+  const { proc, base } = await startServer({
+    SUPABASE_URL: mockBase, PAYMENTS_ENABLED: "true", PAYMENT_PROVIDER: "teste",
+    PAYMENT_WEBHOOK_SECRET: secret, SUPABASE_SERVICE_ROLE_KEY: "service-teste"
+  });
+  const userId = "00000000-0000-4000-8000-000000000001";
+  const send = async payload => {
+    const raw = JSON.stringify(payload);
+    const sig = crypto.createHmac("sha256", secret).update(raw).digest("hex");
+    const r = await fetch(base + "/api/payments/webhook", { method: "POST",
+      headers: { "Content-Type": "application/json", "x-payment-signature": sig }, body: raw });
+    return { status: r.status, body: await r.json() };
+  };
+  try {
+    const paid = { id: "evt-pago-1", type: "invoice.paid",
+      data: { object: { subscription: "sub-1", metadata: { userId, planId: "pro" } } } };
+    const a = await send(paid);
+    assert.equal(a.status, 200); assert.equal(a.body.applied, true); assert.equal(a.body.plan, "pro");
+    const dup = await send(paid);
+    assert.equal(dup.body.duplicate, true);
+    const cancel = await send({ id: "evt-cancel-1", type: "customer.subscription.deleted",
+      data: { object: { subscription: "sub-1", metadata: { userId, planId: "pro" } } } });
+    assert.equal(cancel.body.applied, true); assert.equal(cancel.body.plan, "free");
+    assert.deepEqual(patches.map(p => p.plan_id), ["pro", "free"]);
+    const unsigned = await fetch(base + "/api/payments/webhook", { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(paid) });
+    assert.equal(unsigned.status, 401);
+  } finally { proc.kill(); mock.close(); }
+});

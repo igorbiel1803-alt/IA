@@ -24,3 +24,6 @@ create policy "own subscriptions read" on public.subscriptions
 -- Sem policies de escrita para usuários: plano/assinatura só muda pelo backend
 -- com chave privilegiada após confirmação do provedor de pagamentos.
 -- payment_events: nenhuma policy pública (somente backend privilegiado).
+create unique index if not exists subscriptions_provider_subscription_uidx
+  on public.subscriptions (provider, provider_subscription_id)
+  where provider_subscription_id is not null;

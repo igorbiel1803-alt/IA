@@ -162,7 +162,10 @@ textarea::placeholder{color:#788297}
     <input id="authName" type="text" maxlength="80" placeholder="Seu nome" autocomplete="name" class="hidden">
     <input id="authEmail" type="email" maxlength="254" placeholder="E-mail" autocomplete="email" required>
     <input id="authPassword" type="password" minlength="8" maxlength="128" placeholder="Senha (mínimo 8 caracteres)" autocomplete="current-password" required>
+    <input id="authCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Código recebido no e-mail" class="hidden">
     <button class="auth-submit" id="authSubmit" type="submit">Entrar</button>
+    <button class="auth-switch hidden" id="verifyCode" type="button">Confirmar com o código do e-mail</button>
+    <button class="auth-switch hidden" id="resendConfirmation" type="button">Reenviar e-mail de confirmação</button>
     <button class="auth-switch" id="authSwitch" type="button">Ainda não tem conta? Criar cadastro</button>
     <button class="auth-switch" id="forgotPassword" type="button">Esqueci minha senha</button>
     <button class="auth-switch" id="authPlans" type="button">Ver planos</button>
@@ -178,6 +181,7 @@ let currentConversationId=null;
 let activeProjectContext='';
 let authSession=null;
 let signupMode=false;
+let recoveryMode=false;
 const authGate=document.getElementById('authGate');
 const authForm=document.getElementById('authForm');
 const authMessage=document.getElementById('authMessage');
@@ -218,13 +222,30 @@ async function persistMessage(role,content){
  await authClient.from('conversations').update({updated_at:new Date().toISOString()}).eq('id',currentConversationId);
  await loadRecentConversations();
 }
+const authCode=document.getElementById('authCode');
+const verifyCodeBtn=document.getElementById('verifyCode');
+const resendBtn=document.getElementById('resendConfirmation');
+function showCodeTools(show=true){authCode.classList.toggle('hidden',!show);verifyCodeBtn.classList.toggle('hidden',!show);resendBtn.classList.toggle('hidden',!show);}
+function authErrorText(err){
+ const m=String(err?.message||err||'');
+ if(/email not confirmed/i.test(m))return 'Seu e-mail ainda não foi confirmado. Digite o código recebido ou toque em reenviar confirmação.';
+ if(/invalid login credentials/i.test(m))return 'E-mail ou senha incorretos. Confira e tente de novo, ou use Esqueci minha senha.';
+ if(/user already registered|already been registered/i.test(m))return 'Esse e-mail já tem cadastro. Entre com sua senha ou recupere a senha.';
+ if(/rate limit|too many requests|over_email_send_rate_limit/i.test(m))return 'Muitos e-mails em pouco tempo. Aguarde alguns minutos, confira spam/lixo eletrônico e tente reenviar.';
+ if(/password should be|weak password/i.test(m))return 'A senha precisa ter pelo menos 8 caracteres.';
+ if(/otp.*expired|token.*expired|expired.*link/i.test(m))return 'O link ou código expirou. Toque em reenviar confirmação para receber um novo.';
+ if(/invalid.*otp|otp.*invalid|token.*invalid/i.test(m))return 'Código inválido ou já usado. Confira o código mais recente ou reenvie a confirmação.';
+ return m||'Não foi possível autenticar.';
+}
 function renderAuth(){
- authGate.classList.toggle('hidden',!!authSession);
- authTitle.textContent=signupMode?'Criar sua conta':'Entrar na sua conta';
- authIntro.textContent=signupMode?'Crie sua conta para salvar conversas e usar seus recursos.':'Acesse suas conversas e recursos da IA Academy AI.';
- authName.classList.toggle('hidden',!signupMode);
- authName.required=signupMode;
- authSubmit.textContent=signupMode?'Criar conta':'Entrar';
+ authGate.classList.toggle('hidden',!!authSession&&!recoveryMode);
+ authTitle.textContent=recoveryMode?'Criar nova senha':signupMode?'Criar sua conta':'Entrar na sua conta';
+ authIntro.textContent=recoveryMode?'Digite uma nova senha para concluir a recuperação.':signupMode?'Crie sua conta para salvar conversas e usar seus recursos.':'Acesse suas conversas e recursos da IA Academy AI.';
+ authName.classList.toggle('hidden',!signupMode||recoveryMode);
+ authName.required=signupMode&&!recoveryMode;
+ document.getElementById('authEmail').classList.toggle('hidden',recoveryMode);
+ document.getElementById('authEmail').required=!recoveryMode;
+ authSubmit.textContent=recoveryMode?'Salvar nova senha':signupMode?'Criar conta':'Entrar';
  authSwitch.textContent=signupMode?'Já tem conta? Entrar':'Ainda não tem conta? Criar cadastro';
 }
 authSwitch.onclick=()=>{signupMode=!signupMode;authMessage.textContent='';renderAuth();};
@@ -232,26 +253,58 @@ document.getElementById('forgotPassword').onclick=async()=>{
  const email=document.getElementById('authEmail').value.trim();
  if(!email){authMessage.textContent='Digite seu e-mail primeiro.';return;}
  authMessage.textContent='Enviando instruções…';
- const {error}=await authClient.auth.resetPasswordForEmail(email,{redirectTo:window.location.origin});
- authMessage.textContent=error?error.message:'Se o endereço estiver cadastrado, você receberá instruções para redefinir a senha.';
+ const {error}=await authClient.auth.resetPasswordForEmail(email,{redirectTo:window.location.origin+'/?auth=recovery'});
+ authMessage.textContent=error?authErrorText(error):'Se o endereço estiver cadastrado, você receberá um link para criar uma nova senha. Confira também spam/lixo eletrônico.';
+};
+resendBtn.onclick=async()=>{
+ const email=document.getElementById('authEmail').value.trim();
+ if(!email){authMessage.textContent='Digite seu e-mail primeiro.';return;}
+ resendBtn.disabled=true;authMessage.textContent='Reenviando confirmação…';
+ const {error}=await authClient.auth.resend({type:'signup',email,options:{emailRedirectTo:window.location.origin+'/'}});
+ authMessage.textContent=error?authErrorText(error):'Novo e-mail enviado. Abra o link mais recente ou digite o código dele aqui. Confira spam/lixo eletrônico.';
+ resendBtn.disabled=false;
+};
+verifyCodeBtn.onclick=async()=>{
+ const email=document.getElementById('authEmail').value.trim();
+ const token=authCode.value.replace(/\D/g,'');
+ if(!email||token.length<6){authMessage.textContent='Digite seu e-mail e o código recebido.';return;}
+ verifyCodeBtn.disabled=true;authMessage.textContent='Confirmando código…';
+ let result=await authClient.auth.verifyOtp({email,token,type:'signup'});
+ if(result.error)result=await authClient.auth.verifyOtp({email,token,type:'email'});
+ verifyCodeBtn.disabled=false;
+ if(result.error){authMessage.textContent=authErrorText(result.error);return;}
+ authSession=result.data.session;showCodeTools(false);renderAuth();authMessage.textContent='';
 };
 authForm.onsubmit=async e=>{
  e.preventDefault();authSubmit.disabled=true;authMessage.textContent='Aguarde…';
  const email=document.getElementById('authEmail').value.trim();
  const password=document.getElementById('authPassword').value;
  try{
+  if(recoveryMode){
+   const {error}=await authClient.auth.updateUser({password});
+   if(error)throw error;
+   recoveryMode=false;history.replaceState({},'',window.location.pathname);
+   authMessage.textContent='Senha alterada. Você já está na sua conta.';renderAuth();return;
+  }
   const result=signupMode
-   ? await authClient.auth.signUp({email,password,options:{data:{name:authName.value.trim()}}})
+   ? await authClient.auth.signUp({email,password,options:{emailRedirectTo:window.location.origin+'/',data:{name:authName.value.trim()}}})
    : await authClient.auth.signInWithPassword({email,password});
   if(result.error)throw result.error;
-  if(signupMode&&!result.data.session){authMessage.textContent='Cadastro recebido. Confira seu e-mail para confirmar a conta e depois entre.';return;}
+  if(signupMode&&!result.data.session){showCodeTools(true);authMessage.textContent='Cadastro recebido. Enviamos um e-mail: clique no link mais recente ou digite o código dele aqui. Confira spam/lixo eletrônico. Se não chegar em alguns minutos, toque em reenviar.';return;}
   authSession=result.data.session;renderAuth();authMessage.textContent='';
   const account=document.getElementById('accountEmail');if(account)account.textContent=result.data.user?.email||email;
- }catch(err){authMessage.textContent=err.message||'Não foi possível autenticar.';}
+ }catch(err){if(/email not confirmed/i.test(String(err?.message||'')))showCodeTools(true);authMessage.textContent=authErrorText(err);}
  finally{authSubmit.disabled=false;}
 };
-authClient?.auth.onAuthStateChange((_event,session)=>{authSession=session;renderAuth();const account=document.getElementById('accountEmail');if(account)account.textContent=session?.user?.email||'';if(session){loadRecentConversations();checkAdmin();}else{currentConversationId=null;history=[];chat.innerHTML='';}});
-(async()=>{if(!authClient){renderAuth();authMessage.textContent='Login indisponível no momento. Você ainda pode ver os planos.';return;}const {data}=await authClient.auth.getSession();authSession=data.session;renderAuth();const account=document.getElementById('accountEmail');if(account)account.textContent=authSession?.user?.email||'';if(authSession){loadRecentConversations();checkAdmin();}})();
+authClient?.auth.onAuthStateChange((event,session)=>{authSession=session;if(event==='PASSWORD_RECOVERY'){recoveryMode=true;authMessage.textContent='Link aceito. Digite sua nova senha.';}renderAuth();const account=document.getElementById('accountEmail');if(account)account.textContent=session?.user?.email||'';if(session){loadRecentConversations();checkAdmin();}else{currentConversationId=null;history=[];chat.innerHTML='';}});
+(async()=>{if(!authClient){renderAuth();authMessage.textContent='Login indisponível no momento. Você ainda pode ver os planos.';return;}
+ const urlParams=new URLSearchParams(window.location.search);const hashParams=new URLSearchParams(window.location.hash.replace(/^#/,''));
+ if(urlParams.get('auth')==='recovery'||hashParams.get('type')==='recovery')recoveryMode=true;
+ const {data}=await authClient.auth.getSession();authSession=data.session;renderAuth();
+ const urlError=urlParams.get('error_description')||hashParams.get('error_description')||urlParams.get('error')||hashParams.get('error');
+ if(urlError&&!authSession){showCodeTools(true);authMessage.textContent=authErrorText({message:decodeURIComponent(urlError.replace(/\+/g,' '))});}
+ else if(recoveryMode&&authSession)authMessage.textContent='Link aceito. Digite sua nova senha.';
+ else if(recoveryMode)authMessage.textContent='Abra o link mais recente de recuperação enviado ao seu e-mail.';const account=document.getElementById('accountEmail');if(account)account.textContent=authSession?.user?.email||'';if(authSession){loadRecentConversations();checkAdmin();}})();
 async function authHeaders(){const {data}=await authClient.auth.getSession();authSession=data.session;if(!authSession)throw new Error('Entre na sua conta para continuar.');return {'Content-Type':'application/json','Authorization':'Bearer '+authSession.access_token};}
 document.getElementById('logout').onclick=async()=>{await authClient.auth.signOut();authSession=null;renderAuth();};
 function add(role,text){const d=document.createElement('div');d.className='msg '+role;d.textContent=text;chat.appendChild(d);chat.scrollTop=chat.scrollHeight;return d;}
