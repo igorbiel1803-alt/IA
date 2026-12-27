@@ -97,3 +97,15 @@ test("rotas de memória exigem sessão autenticada", async () => {
     assert.equal(remove.status, 401);
   } finally { proc.kill(); }
 });
+
+test("rotas de projetos exigem sessão autenticada", async () => {
+  const { proc, base } = await startServer();
+  try {
+    const list = await fetch(base + "/api/projects");
+    assert.equal(list.status, 401);
+    const create = await fetch(base + "/api/projects", { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Projeto de teste", description: "Descrição" }) });
+    assert.equal(create.status, 401);
+  } finally { proc.kill(); }
+});
