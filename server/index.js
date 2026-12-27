@@ -50,12 +50,12 @@ app.use(express.json({ limit: "1mb" }));
 
 // Supabase public project settings. Publishable keys are designed for browser use;
 // privileged service-role keys are never embedded here.
-const SUPABASE_URL = (process.env.SUPABASE_URL || "https://oamnwgvitxsessndtsox.supabase.co").replace(/\\/$/, "");
+const SUPABASE_URL = (process.env.SUPABASE_URL || "https://oamnwgvitxsessndtsox.supabase.co").replace(/\/$/, "");
 const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY ||
   process.env.SUPABASE_ANON_KEY || "sb_publishable__uSvyBrndpjQ5C_1dvQKgw_Q-aG5ZX_";
 
 async function authenticateRequest(req) {
-  const match = /^Bearer\\s+(.+)$/i.exec(req.get("authorization") || "");
+  const match = /^Bearer\s+(.+)$/i.exec(req.get("authorization") || "");
   if (!match) return null;
   const token = match[1].trim();
   const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
@@ -88,9 +88,7 @@ app.get("/api/config", (_req, res) => {
   res.json({ supabaseUrl: SUPABASE_URL, supabasePublishableKey: SUPABASE_PUBLISHABLE_KEY });
 });
 
-// Plano gratuito: até 500 solicitações de chat por IP em uma janela de 24 horas.
- // Limitação provisória por IP; quando autenticação e contas individuais forem
- // implementadas, a cota deverá ser contabilizada por usuário no banco de dados.
+// Proteção anti-abuso por IP; a cota diária de cada conta é aplicada no banco.
 const chatLimiter = rateLimit({
   windowMs: 60 * 1000,
   limit: 60,
