@@ -47,3 +47,15 @@ A chave da API deve existir somente nas variáveis de ambiente do servidor. Nunc
 ## Estado atual
 
 Backend + tela de chat funcionais; a IA responde com uma chave válida de Groq/Gemini/OpenRouter (grátis) ou OpenAI configurada no servidor. Sem nenhuma chave, o servidor sobe, `/api/health` mostra `aiConfigured: false` e `/api/chat` retorna 503 explicando quais variáveis cadastrar — nenhuma resposta é simulada. Memória persistente por projeto, autenticação, limites por usuário, ferramentas e agentes especializados ainda precisam ser implementados e testados.
+
+## Catálogo Academy (fase de base)
+- `GET /api/catalog`: lista modelos comerciais, planos e assistentes.
+- `Chat 5.6` é o nome comercial do modelo básico; o modelo técnico é o que estiver configurado no provedor.
+- `POST /api/chat` e `POST /api/chat/stream` aceitam `assistant` (`general|code|research|writer|data`), `style` (`professional|concise|detailed|beginner`) e `model` (`chat-5-6`).
+- Modelos comerciais Plus/Pro permanecem bloqueados até haver autenticação, assinatura verificada no servidor, cotas e modelos técnicos configurados. Definir `ACADEMY_PLUS_MODEL` e `ACADEMY_PRO_MODEL` não concede acesso a usuários.
+
+## Banco de dados (Supabase)
+A migração `supabase/migrations/202612270001_academy_core.sql` cria a base para perfis, conversas, mensagens, projetos, assistentes próprios, assinaturas, uso, notificações e auditoria, com RLS. Ela ainda não foi aplicada a nenhum projeto Supabase. Use um projeto dedicado à IA Academy AI; não reutilize banco de outro produto. O cliente não pode editar role ou plano no próprio perfil. Escritas de assinatura, uso e auditoria devem vir de backend confiável/webhook.
+
+## CI
+O workflow `.github/workflows/ci.yml` executa `npm test` em pull requests e pushes para main.
