@@ -54,7 +54,7 @@ test("prioridade grátis e AI_PROVIDER forçando Gemini", async () => {
   const b = await startServer({ GROQ_API_KEY: "dummy", OPENROUTER_API_KEY: "dummy", AI_PROVIDER: "openrouter" });
   try {
     const h = await (await fetch(b.base + "/api/health")).json();
-    assert.equal(h.provider, "openrouter"); assert.equal(h.model, "liquid/lfm-3-1.7b:free");
+    assert.equal(h.provider, "openrouter"); assert.equal(h.model, "z-ai/glm-5.3:free");
   } finally { b.proc.kill(); }
 });
 
