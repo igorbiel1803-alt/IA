@@ -28,7 +28,7 @@ Prioridade automática: **Groq → Gemini → OpenRouter → OpenAI**. Para for�
 |---|---|---|---|
 | Groq (grátis, recomendado) | `GROQ_API_KEY` | `GROQ_MODEL` / `openai/gpt-oss-20b` | console.groq.com > API Keys > Create API Key |
 | Gemini (grátis) | `GEMINI_API_KEY` (ou `GOOGLE_API_KEY`) | `GEMINI_MODEL` / `gemini-3.8-flash` | Google AI Studio |
-| OpenRouter (modelos `:free`) | `OPENROUTER_API_KEY` | `OPENROUTER_MODEL` / `openrouter/free` | openrouter.ai |
+| OpenRouter (modelos `:free`) | `OPENROUTER_API_KEY` | `OPENROUTER_MODEL` / `liquid/lfm-3-1.7b:free` (rápido, com reserva automática) | openrouter.ai |
 | OpenAI (pago) | `OPENAI_API_KEY` | `OPENAI_MODEL` / `gpt-4o-mini` | platform.openai.com |
 
 No Render: serviço `ia-academy-ai-core` > Environment > Add Environment Variable > nome `GROQ_API_KEY`, valor = sua chave > Save. **Nunca mande a chave no chat nem coloque no GitHub/código.** Limites grátis têm rate limit e podem mudar; modelos grátis também podem ser desligados (ex.: `llama-3.3-70b-versatile` saiu do tier grátis do Groq em ago/2026) — nesse caso troque a variável de modelo.

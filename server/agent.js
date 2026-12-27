@@ -26,7 +26,7 @@ const PROVIDERS = [
   {
     id: "openrouter", label: "OpenRouter (modelos :free)",
     keyEnvs: ["OPENROUTER_API_KEY"], modelEnv: "OPENROUTER_MODEL",
-    defaultModel: "openrouter/free",
+    defaultModel: "liquid/lfm-3-1.7b:free", // pequeno e rápido; reserva abaixo se falhar
     baseURL: "https://openrouter.ai/api/v1"
   },
   {
@@ -89,7 +89,10 @@ function buildRequest({ messages, projectContext = "" }, stream) {
       messages: [{ role: "system", content: system },
         ...recent.map(({ role, content }) => ({ role, content }))],
       max_tokens: longTask ? 900 : 450,
-      stream
+      stream,
+      ...(config.provider === "openrouter" && !env("OPENROUTER_MODEL")
+        ? { models: [config.model, "nvidia/nemotron-3.5-lightning:free", "openrouter/free"] }
+        : {})
     }
   };
 }
