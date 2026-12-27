@@ -172,3 +172,10 @@ grant select on public.profiles to authenticated;
 grant update (display_name, response_style, theme, memory_enabled) on public.profiles to authenticated;
 grant select, insert, update, delete on public.conversations, public.messages, public.projects, public.user_assistants, public.notifications to authenticated;
 grant select on public.subscriptions, public.usage_events, public.audit_logs to authenticated;
+
+
+-- Cover foreign keys used by ownership and audit lookups.
+create index if not exists messages_user_id_idx on public.messages(user_id);
+create index if not exists user_assistants_user_id_idx on public.user_assistants(user_id);
+create index if not exists audit_logs_actor_id_idx on public.audit_logs(actor_id);
+create index if not exists audit_logs_target_user_id_idx on public.audit_logs(target_user_id);
