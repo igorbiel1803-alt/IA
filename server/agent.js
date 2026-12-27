@@ -26,7 +26,7 @@ const PROVIDERS = [
   {
     id: "openrouter", label: "OpenRouter (modelos :free)",
     keyEnvs: ["OPENROUTER_API_KEY"], modelEnv: "OPENROUTER_MODEL",
-    defaultModel: "google/gemma-4-31b-it:free", // qualidade profissional grátis; reservas abaixo se falhar
+    defaultModel: "google/gemma-4-31b-it", // qualidade profissional grátis; reservas abaixo se falhar
     baseURL: "https://openrouter.ai/api/v1"
   },
   {
@@ -53,7 +53,7 @@ export function aiConfig(tier = "default") {
       return {
         configured: true, provider: p.id, providerLabel: p.label,
         model: (() => { const m = (isAstra ? env("ASTRA_MODEL") : env(p.modelEnv)) || p.defaultModel;
-          return p.id === "openrouter" && !isAstra && ["openrouter/free", "liquid/lfm-3-1.7b:free"].includes(m)
+          return p.id === "openrouter" && !isAstra && ["openrouter/free", "liquid/lfm-3-1.7b:free", "google/gemma-4-31b-it"].includes(m)
             ? p.defaultModel : m; })(),
         apiKey, baseURL: p.baseURL
       };
@@ -98,7 +98,7 @@ function buildRequest({ messages, projectContext = "", tier = "default" }, strea
         ...recent.map(({ role, content }) => ({ role, content }))],
       max_tokens: longTask ? 1400 : 700,
       stream,
-      // Qualidade primeiro: Gemma 4 31B free (GLM 5.3 free estava no limite nos testes);
+      // Modelo pago principal: Gemma 4 31B;
       // se falhar/limitar, OpenRouter tenta GLM 5.3, Nemotron Ultra e o modelo rápido. O valor antigo
       // liquid/... no Render é tratado como padrão para a troca valer no deploy.
       ...(config.provider === "openrouter" && tier !== "astra" &&
