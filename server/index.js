@@ -55,7 +55,16 @@ const chatLimiter = rateLimit({
   message: { error: "Limite temporário atingido. Aguarde alguns minutos e tente novamente." }
 });
 
-app.get("/api/catalog", (_req, res) => {\n  res.set("Cache-Control", "no-store");\n  res.json({ models: modelCatalog(), assistants: assistantCatalog(), plans: [\n    { id:"free", name:"Academy Free", status:"available", model:"chat-5-6", billing:"free" },\n    { id:"plus", name:"Academy Plus", status:"planned", model:"academy-plus", billing:"not_configured" },\n    { id:"pro", name:"Academy Pro", status:"planned", model:"academy-pro", billing:"not_configured" }\n  ] });\n});\n\napp.get("/api/health", (_req, res) => {
+app.get("/api/catalog", (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ models: modelCatalog(), assistants: assistantCatalog(), plans: [
+    { id:"free", name:"Academy Free", status:"available", model:"chat-5-6", billing:"free" },
+    { id:"plus", name:"Academy Plus", status:"planned", model:"academy-plus", billing:"not_configured" },
+    { id:"pro", name:"Academy Pro", status:"planned", model:"academy-pro", billing:"not_configured" }
+  ] });
+});
+
+app.get("/api/health", (_req, res) => {
   const config = aiConfig();
   res.json({
     status: "online",
@@ -84,7 +93,8 @@ function validateChat(body) {
 function aiError(error) {
   console.error("AI request failed:", error?.code || error?.status || error?.message || "unknown");
   const label = aiConfig().providerLabel || "provedor de IA";
-  if (error?.code === "AI_NOT_CONFIGURED") return { status: 503, error: "O núcleo de IA ainda não foi configurado no servidor." };\n  if (error?.code === "MODEL_NOT_AVAILABLE") return { status: 403, error: "Este modelo ainda não está disponível para esta conta." };
+  if (error?.code === "AI_NOT_CONFIGURED") return { status: 503, error: "O núcleo de IA ainda não foi configurado no servidor." };
+  if (error?.code === "MODEL_NOT_AVAILABLE") return { status: 403, error: "Este modelo ainda não está disponível para esta conta." };
   if (error?.status === 401 || error?.status === 403) return { status: 502, error: `A chave do provedor (${label}) foi recusada. Verifique a variável de ambiente no Render.` };
   if (error?.status === 429) return { status: 502, error: `Limite grátis do provedor (${label}) atingido por agora. Aguarde alguns minutos e tente de novo.` };
   if (error?.status === 404) return { status: 502, error: `Modelo não encontrado no provedor (${label}). Verifique a variável de modelo no Render.` };
