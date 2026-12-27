@@ -26,7 +26,7 @@ const PROVIDERS = [
   {
     id: "openrouter", label: "OpenRouter (modelos :free)",
     keyEnvs: ["OPENROUTER_API_KEY"], modelEnv: "OPENROUTER_MODEL",
-    defaultModel: "google/gemma-4-31b-it", // qualidade profissional grátis; reservas abaixo se falhar
+    defaultModel: "z-ai/glm-5.3:free", // modelo grátis de entrada; Gemma 4 31B é do plano pago Pro
     baseURL: "https://openrouter.ai/api/v1"
   },
   {
@@ -54,7 +54,7 @@ export function aiConfig(tier = "default") {
       return {
         configured: true, provider: p.id, providerLabel: p.label,
         model: (() => { const m = (isAstra ? env("ASTRA_MODEL") : isPro ? (env("PRO_MODEL") || "google/gemma-4-31b-it") : env(p.modelEnv)) || p.defaultModel;
-          return p.id === "openrouter" && !isAstra && !isPro && ["openrouter/free", "liquid/lfm-3-1.7b:free", "google/gemma-4-31b-it"].includes(m)
+          return p.id === "openrouter" && !isAstra && !isPro && ["openrouter/free", "liquid/lfm-3-1.7b:free", "google/gemma-4-31b-it", "google/gemma-4-31b-it:free"].includes(m)
             ? p.defaultModel : m; })(),
         apiKey, baseURL: p.baseURL
       };
@@ -99,15 +99,14 @@ function buildRequest({ messages, projectContext = "", tier = "default", modelOv
         ...recent.map(({ role, content }) => ({ role, content }))],
       max_tokens: longTask ? 1400 : 700,
       stream,
-      // Modelo pago principal: Gemma 4 31B;
-      // se falhar/limitar, OpenRouter tenta GLM 5.3, Nemotron Ultra e o modelo rápido. O valor antigo
-      // liquid/... no Render é tratado como padrão para a troca valer no deploy.
+      // Grátis de entrada: GLM 5.3 free, com Nemotron e rápido de reserva.
+      // Gemma 4 31B só no tier pago Pro (trava por plano no servidor).
       ...(config.provider === "openrouter" && modelOverride
         ? { model: modelOverride, reasoning: { exclude: true } }
         : config.provider === "openrouter" && tier !== "astra" && tier !== "pro" &&
           (!env("OPENROUTER_MODEL") || ["openrouter/free", "liquid/lfm-3-1.7b:free"].includes(config.model))
-        ? { model: "google/gemma-4-31b-it:free",
-            models: ["google/gemma-4-31b-it:free", "z-ai/glm-5.3:free", "nvidia/nemotron-3-ultra-550b-a55b:free",
+        ? { model: "z-ai/glm-5.3:free",
+            models: ["z-ai/glm-5.3:free", "nvidia/nemotron-3-ultra-550b-a55b:free",
                      "liquid/lfm-3-1.7b:free", "openrouter/free"],
             reasoning: { exclude: true } }
         : {})

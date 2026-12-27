@@ -58,8 +58,8 @@ const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY ||
   process.env.SUPABASE_ANON_KEY || "sb_publishable__uSvyBrndpjQ5C_1dvQKgw_Q-aG5ZX_";
 
 export const PLAN_CATALOG = [
-  { id: "free", display_name: "Gratuito", price_brl_cents: 0, daily_message_limit: 500, model_id: "gemma-4-31b-free", active: true },
-  { id: "plus", display_name: "Academy Plus", price_brl_cents: 2990, daily_message_limit: 2000, model_id: "gemma-4-31b-free", active: true },
+  { id: "free", display_name: "Gratuito", price_brl_cents: 0, daily_message_limit: 500, model_id: "glm-5-3-free", active: true },
+  { id: "plus", display_name: "Academy Plus", price_brl_cents: 2990, daily_message_limit: 2000, model_id: "nemotron-ultra-free", active: true },
   { id: "pro", display_name: "Academy Pro", price_brl_cents: 5990, daily_message_limit: 5000, model_id: "gemma-4-31b", active: true },
   { id: "ultra", display_name: "Academy Ultra", price_brl_cents: 9990, daily_message_limit: 10000, model_id: "academy-astra", active: true }
 ];
@@ -67,11 +67,10 @@ const PLAN_RANK = { free: 0, plus: 1, pro: 2, ultra: 3 };
 // Somente modelos desta lista podem ser pedidos pelo navegador; o plano é conferido no servidor.
 const MODEL_CATALOG = [
   { id: "auto", label: "Automático (recomendado)", minPlan: "free", tier: "default", override: "" },
-  { id: "gemma-4-31b-free", label: "Gemma 4 31B grátis", minPlan: "free", tier: "default", override: "google/gemma-4-31b-it:free" },
   { id: "glm-5-3-free", label: "GLM 5.3 grátis", minPlan: "free", tier: "default", override: "z-ai/glm-5.3:free" },
   { id: "nemotron-ultra-free", label: "Nemotron 3 Ultra grátis", minPlan: "plus", tier: "default", override: "nvidia/nemotron-3-ultra-550b-a55b:free" },
   { id: "fast-free", label: "Rápido grátis", minPlan: "free", tier: "default", override: "liquid/lfm-3-1.7b:free" },
-  { id: "gemma-4-31b", label: "Gemma 4 31B (Pro)", minPlan: "pro", tier: "pro", override: "" },
+  { id: "gemma-4-31b", label: "🔒 Gemma 4 31B (plano Pro)", minPlan: "pro", tier: "pro", override: "" },
   { id: "academy-astra", label: "Academy Astra (Ultra)", minPlan: "ultra", tier: "astra", override: "" }
 ];
 function selectedModel(id) {

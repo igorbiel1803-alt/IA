@@ -53,7 +53,7 @@ test("prioridade grátis e AI_PROVIDER forçando Gemini", async () => {
   const b = await startServer({ GROQ_API_KEY: "dummy", OPENROUTER_API_KEY: "dummy", AI_PROVIDER: "openrouter" });
   try {
     const h = await (await fetch(b.base + "/api/health")).json();
-    assert.equal(h.provider, "openrouter"); assert.equal(h.model, "google/gemma-4-31b-it");
+    assert.equal(h.provider, "openrouter"); assert.equal(h.model, "z-ai/glm-5.3:free"); // grátis de entrada; Gemma é Pro pago
   } finally { b.proc.kill(); }
 });
 
@@ -114,7 +114,9 @@ test("modelos, planos, admin e pagamentos desligados", async () => {
   const { proc, base } = await startServer();
   try {
     const models = await (await fetch(base + "/api/models")).json();
-    assert.ok(models.models.some(m => m.id === "gemma-4-31b-free" && m.minPlan === "free"));
+    assert.ok(models.models.some(m => m.id === "glm-5-3-free" && m.minPlan === "free"));
+    assert.ok(models.models.some(m => m.id === "gemma-4-31b" && m.minPlan === "pro")); // Gemma é plano pago
+    assert.ok(!models.models.some(m => m.id === "gemma-4-31b-free"));
     assert.ok(models.models.some(m => m.id === "academy-astra" && m.minPlan === "ultra"));
     const plans = await (await fetch(base + "/api/plans")).json();
     assert.deepEqual(plans.plans.map(p => p.price_brl_cents), [0, 2990, 5990, 9990]);
@@ -132,4 +134,16 @@ test("modelos, planos, admin e pagamentos desligados", async () => {
     const html = await (await fetch(base + "/")).text();
     assert.match(html, /modelSelect/); assert.match(html, /Painel administrativo/); assert.match(html, /R\$ 0,00/);
   } finally { proc.kill(); }
+});
+
+test("script da página compila e botões/menu/planos estão ligados", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { Script } = await import("node:vm");
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  const script = html.split("<script>\n")[1].split("</script>")[0];
+  new Script(script); // regressão: \n literal quebrava todo o JS e nenhum botão funcionava
+  for (const id of ["mobileMenu", "closeMenu", "menuOverlay", "openPlans", "openPlansTop", "authPlans", "backChat"])
+    assert.ok(html.includes(`id="${id}"`), id);
+  assert.match(html, /Gemma 4 31B \(plano Pro\)/); assert.match(html, /GLM 5\.3 grátis/);
+  assert.match(html, /data-plan-id="ultra"/);
 });
