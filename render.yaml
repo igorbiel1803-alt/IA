@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: ia-academy-ai-core
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
