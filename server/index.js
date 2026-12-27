@@ -47,12 +47,15 @@ app.use((req, res, next) => cors({
 })(req, res, next));
 app.use(express.json({ limit: "1mb" }));
 
+// Plano gratuito: até 500 solicitações de chat por IP em uma janela de 24 horas.
+ // Limitação provisória por IP; quando autenticação e contas individuais forem
+ // implementadas, a cota deverá ser contabilizada por usuário no banco de dados.
 const chatLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 20,
+  windowMs: 24 * 60 * 60 * 1000,
+  limit: 500,
   standardHeaders: "draft-7",
   legacyHeaders: false,
-  message: { error: "Limite temporário atingido. Aguarde alguns minutos e tente novamente." }
+  message: { error: "Você atingiu o limite diário de 500 mensagens do plano gratuito. Tente novamente após a renovação da cota." }
 });
 
 app.get("/api/health", (_req, res) => {
