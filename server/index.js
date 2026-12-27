@@ -1,6 +1,7 @@
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
+import { rateLimit } from "express-rate-limit";
 import { runCoreAgent } from "./agent.js";
 
 const app = express();
@@ -16,6 +17,14 @@ app.use(cors({
 }));
 app.use(express.json({ limit: "1mb" }));
 
+const chatLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: { error: "Limite temporário atingido. Aguarde alguns minutos e tente novamente." }
+});
+
 app.get("/api/health", (_req, res) => {
   res.json({
     status: "online",
@@ -24,7 +33,7 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
-app.post("/api/chat", async (req, res) => {
+app.post("/api/chat", chatLimiter, async (req, res) => {
   try {
     if (!process.env.OPENAI_API_KEY || !process.env.OPENAI_MODEL) {
       return res.status(503).json({
