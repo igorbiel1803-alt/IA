@@ -105,6 +105,7 @@ textarea::placeholder{color:#788297}
     <input id="authPassword" type="password" minlength="8" maxlength="128" placeholder="Senha (mínimo 8 caracteres)" autocomplete="current-password" required>
     <button class="auth-submit" id="authSubmit" type="submit">Entrar</button>
     <button class="auth-switch" id="authSwitch" type="button">Ainda não tem conta? Criar cadastro</button>
+    <button class="auth-switch" id="forgotPassword" type="button">Esqueci minha senha</button>
     <div class="auth-message" id="authMessage" aria-live="polite"></div>
   </form>
 </div>
@@ -166,6 +167,13 @@ function renderAuth(){
  authSwitch.textContent=signupMode?'Já tem conta? Entrar':'Ainda não tem conta? Criar cadastro';
 }
 authSwitch.onclick=()=>{signupMode=!signupMode;authMessage.textContent='';renderAuth();};
+document.getElementById('forgotPassword').onclick=async()=>{
+ const email=document.getElementById('authEmail').value.trim();
+ if(!email){authMessage.textContent='Digite seu e-mail primeiro.';return;}
+ authMessage.textContent='Enviando instruções…';
+ const {error}=await authClient.auth.resetPasswordForEmail(email,{redirectTo:window.location.origin});
+ authMessage.textContent=error?error.message:'Se o endereço estiver cadastrado, você receberá instruções para redefinir a senha.';
+};
 authForm.onsubmit=async e=>{
  e.preventDefault();authSubmit.disabled=true;authMessage.textContent='Aguarde…';
  const email=document.getElementById('authEmail').value.trim();
