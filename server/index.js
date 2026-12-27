@@ -45,17 +45,58 @@ app.use((req, res, next) => cors({
     return callback(new Error("Origin not allowed by CORS"));
   }
 })(req, res, next));
+
 app.use(express.json({ limit: "1mb" }));
+
+// Supabase public project settings. Publishable keys are designed for browser use;
+// privileged service-role keys are never embedded here.
+const SUPABASE_URL = (process.env.SUPABASE_URL || "https://oamnwgvitxsessndtsox.supabase.co").replace(/\\/$/, "");
+const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY ||
+  process.env.SUPABASE_ANON_KEY || "sb_publishable__uSvyBrndpjQ5C_1dvQKgw_Q-aG5ZX_";
+
+async function authenticateRequest(req) {
+  const match = /^Bearer\\s+(.+)$/i.exec(req.get("authorization") || "");
+  if (!match) return null;
+  const token = match[1].trim();
+  const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+    headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${token}` }
+  });
+  if (!response.ok) return null;
+  const user = await response.json();
+  return user?.id ? { token, user } : null;
+}
+
+async function consumeChatQuota(auth) {
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/consume_chat_quota`, {
+    method: "POST",
+    headers: {
+      apikey: SUPABASE_PUBLISHABLE_KEY,
+      Authorization: `Bearer ${auth.token}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ p_user_id: auth.user.id })
+  });
+  if (!response.ok) {
+    console.error("Quota check failed:", response.status);
+    throw new Error("Não foi possível validar seu limite de mensagens. Tente novamente.");
+  }
+  const rows = await response.json();
+  return Array.isArray(rows) ? rows[0] : rows;
+}
+
+app.get("/api/config", (_req, res) => {
+  res.json({ supabaseUrl: SUPABASE_URL, supabasePublishableKey: SUPABASE_PUBLISHABLE_KEY });
+});
 
 // Plano gratuito: até 500 solicitações de chat por IP em uma janela de 24 horas.
  // Limitação provisória por IP; quando autenticação e contas individuais forem
  // implementadas, a cota deverá ser contabilizada por usuário no banco de dados.
 const chatLimiter = rateLimit({
-  windowMs: 24 * 60 * 60 * 1000,
-  limit: 500,
+  windowMs: 60 * 1000,
+  limit: 60,
   standardHeaders: "draft-7",
   legacyHeaders: false,
-  message: { error: "Você atingiu o limite diário de 500 mensagens do plano gratuito. Tente novamente após a renovação da cota." }
+  message: { error: "Muitas solicitações em pouco tempo. Aguarde um minuto e tente novamente." }
 });
 
 app.get("/api/health", (_req, res) => {
@@ -63,6 +104,7 @@ app.get("/api/health", (_req, res) => {
   const astra = aiConfig("astra");
   res.json({
     status: "online",
+    authConfigured: Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY),
     service: "IA Academy AI Core",
     aiConfigured: config.configured,
     provider: config.provider,
@@ -103,9 +145,18 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
   const v = validateChat(req.body);
   if (v.error) return res.status(v.status).json({ error: v.error });
   try {
+    const auth = await authenticateRequest(req);
+    if (!auth) return res.status(401).json({ error: "Entre na sua conta para usar o chat." });
+    const quota = await consumeChatQuota(auth);
+    if (!quota?.allowed) return res.status(429).json({
+      error: `Você atingiu seu limite diário de ${quota?.daily_limit || 500} mensagens. Sua cota será renovada à meia-noite UTC.`,
+      used: quota?.used || 0, limit: quota?.daily_limit || 500
+    });
     const result = await runCoreAgent(v);
-    res.json({ reply: result.text, model: result.model, provider: result.provider });
+    res.json({ reply: result.text, model: result.model, provider: result.provider,
+      usage: { used: quota.used, limit: quota.daily_limit, plan: quota.plan_id } });
   } catch (error) {
+    if (error?.message?.includes("validar seu limite")) return res.status(503).json({ error: error.message });
     const e = aiError(error); res.status(e.status).json({ error: e.error });
   }
 });
@@ -114,6 +165,18 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
 app.post("/api/chat/stream", chatLimiter, async (req, res) => {
   const v = validateChat(req.body);
   if (v.error) return res.status(v.status).json({ error: v.error });
+  let auth;
+  try {
+    auth = await authenticateRequest(req);
+    if (!auth) return res.status(401).json({ error: "Entre na sua conta para usar o chat." });
+    const quota = await consumeChatQuota(auth);
+    if (!quota?.allowed) return res.status(429).json({
+      error: `Você atingiu seu limite diário de ${quota?.daily_limit || 500} mensagens. Sua cota será renovada à meia-noite UTC.`,
+      used: quota?.used || 0, limit: quota?.daily_limit || 500
+    });
+  } catch (error) {
+    return res.status(503).json({ error: error.message || "Não foi possível validar seu limite." });
+  }
   res.writeHead(200, {
     "Content-Type": "text/event-stream; charset=utf-8",
     "Cache-Control": "no-cache, no-transform",
