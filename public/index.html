@@ -178,60 +178,81 @@ textarea{min-height:44px}
  .composer{gap:6px;padding:7px}.mic,.send{width:41px;height:41px;flex-basis:41px}
  textarea{padding:10px 4px}
 }
+
+/* Ícones profissionais SVG (sem emojis) */
+.ic{width:22px;height:22px;flex:0 0 auto;display:block}
+.ic use{pointer-events:none}
+.nav-icon{display:grid;place-items:center;width:22px;height:22px;color:inherit}
+.nav-icon .ic{width:20px;height:20px}
+.new-chat .ic{width:20px;height:20px}
+.sidebar-close,.mobile-menu,.mic,.send,.voice-round,.attach-chip button{display:grid;place-items:center}
+.sidebar-close .ic,.mobile-menu .ic{width:20px;height:20px}
+.mic .ic,.send .ic{width:21px;height:21px}
+.plus-menu button>span{display:grid;place-items:center;width:34px;height:34px;border:1px solid #333;border-radius:10px;background:#1c1c1c}
+.plus-menu button>span .ic{width:20px;height:20px}
+.voice-round .ic{width:26px;height:26px}
+.model-btn .ic{width:16px;height:16px;margin-left:5px}
+.back-chat{display:inline-flex;align-items:center;gap:7px}.back-chat .ic{width:18px;height:18px}
+.plan-tag{display:inline-flex;align-items:center;gap:6px}.plan-tag .ic{width:15px;height:15px}
+.m-name .ic{width:16px;height:16px;color:#d4d4d4}
+.m-check{display:grid;place-items:center}.m-check .ic{width:22px;height:22px}
+.attach-chip button .ic{width:14px;height:14px}
+.sheet-row .ic{width:18px;height:18px}
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></symbol><symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-sparkles" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z"/></symbol><symbol id="i-database" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol><symbol id="i-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></symbol><symbol id="i-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.9 2.9l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.2a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.9-2.9l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.2a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.9-2.9l.1.1a1.7 1.7 0 0 0 1.9.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.2a1.7 1.7 0 0 0 1 1.5h0a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.9 2.9l-.1.1a1.7 1.7 0 0 0-.3 1.9v0a1.7 1.7 0 0 0 1.5 1h.2a2 2 0 1 1 0 4h-.2a1.7 1.7 0 0 0-1.5 1Z"/></symbol><symbol id="i-gem" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12l4 6-10 12L2 9l4-6Z"/><path d="M2 9h20M12 21 8 9l2.5-6M12 21l4-12-2.5-6"/></symbol><symbol id="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h16"/></symbol><symbol id="i-chevron-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol><symbol id="i-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></symbol><symbol id="i-arrow-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m7-7-7 7 7 7"/></symbol><symbol id="i-arrow-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m-7 7 7-7 7 7"/></symbol><symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol><symbol id="i-star" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.7 5.5 6 .9-4.3 4.2 1 6-5.4-2.9-5.4 2.9 1-6L3.3 9.4l6-.9L12 3Z"/></symbol><symbol id="i-crown" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8 4.5 4L12 5l4.5 7L21 8l-1.5 10h-15L3 8Z"/><path d="M5 21h14"/></symbol><symbol id="i-camera" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/><circle cx="12" cy="14" r="3.5"/></symbol><symbol id="i-image" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m4 18 5-5 3 3 3-3 5 5"/></symbol><symbol id="i-paperclip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m21 12.5-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8L13 5a3.7 3.7 0 0 1 5.2 5.2l-8.2 8.2a1.8 1.8 0 0 1-2.6-2.6L14.5 8.7"/></symbol><symbol id="i-image-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m4 18 5-5 3 3M16 15v6M13 18h6"/></symbol><symbol id="i-clapper" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10h18v10H3zM3.5 6.5 20 4l.6 4L4 10.5zM7 5.8l3 4M12 5l3 4M17 4.3l3 4"/></symbol><symbol id="i-puzzle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4a2 2 0 1 1 4 0v1h6v6h-1a2 2 0 1 0 0 4h1v6h-6v-1a2 2 0 1 0-4 0v1H3v-6h1a2 2 0 1 0 0-4H3V5h6V4Z"/></symbol><symbol id="i-brain" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 4A3.5 3.5 0 0 0 6 7.5c-1.7.5-3 2-3 4a4.5 4.5 0 0 0 2.5 4A4 4 0 0 0 9.5 20c1.4 0 2.5-1 2.5-2.5v-11C12 5 10.9 4 9.5 4Z"/><path d="M14.5 4A3.5 3.5 0 0 1 18 7.5c1.7.5 3 2 3 4a4.5 4.5 0 0 1-2.5 4 4 4 0 0 1-4 4.5c-1.4 0-2.5-1-2.5-2.5v-11C12 5 13.1 4 14.5 4Z"/></symbol><symbol id="i-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol><symbol id="i-mic-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5a3 3 0 0 1 6 0v6M9 11v1a3 3 0 0 0 5 2.2M5 11a7 7 0 0 0 11.5 5.3M19 11a7 7 0 0 1-1.7 4.6M12 18v3M4 4l16 16"/></symbol><symbol id="i-audio" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></symbol><symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12.5 5 5L20 6.5"/></symbol><symbol id="i-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h8l5 5v15H6z"/><path d="M14 2v5h5"/></symbol></defs></svg>
 <div class="app">
 <div class="menu-overlay" id="menuOverlay"></div>
 <aside class="sidebar" id="sidebar">
-  <div class="brand"><div class="brand-mark">IA</div><div><div class="brand-name">IA Academy AI</div></div><button class="sidebar-close" id="closeMenu" type="button" aria-label="Fechar menu">✕</button></div>
-  <button class="new-chat" id="new"><span>＋</span> Nova conversa</button>
+  <div class="brand"><div class="brand-mark">IA</div><div><div class="brand-name">IA Academy AI</div></div><button class="sidebar-close" id="closeMenu" type="button" aria-label="Fechar menu"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <button class="new-chat" id="new"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg> Nova conversa</button>
   <div><div class="nav-label">Workspace</div>
-    <button class="nav-item active" type="button" id="navAssistant"><span class="nav-icon">✧</span> Assistente IA</button>
-    <button class="nav-item" type="button" id="navMemories"><span class="nav-icon">◈</span> Minha memória</button>
-    <button class="nav-item" type="button" id="navProjects"><span class="nav-icon">▦</span> Meus projetos</button>
-    <button class="nav-item hidden" type="button" id="navAdmin"><span class="nav-icon">⚙</span> Painel administrativo</button>
+    <button class="nav-item active" type="button" id="navAssistant"><span class="nav-icon"><svg class="ic" aria-hidden="true"><use href="#i-sparkles"/></svg></span> Assistente IA</button>
+    <button class="nav-item" type="button" id="navMemories"><span class="nav-icon"><svg class="ic" aria-hidden="true"><use href="#i-database"/></svg></span> Minha memória</button>
+    <button class="nav-item" type="button" id="navProjects"><span class="nav-icon"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg></span> Meus projetos</button>
+    <button class="nav-item hidden" type="button" id="navAdmin"><span class="nav-icon"><svg class="ic" aria-hidden="true"><use href="#i-settings"/></svg></span> Painel administrativo</button>
   </div>
   <div><div class="nav-label">Conversas recentes</div><div id="recentList"></div></div>
-  <div class="side-bottom"><button class="plan-open" id="openPlans" type="button"><span class="nav-icon">✦</span><span>Planos e recursos avançados</span></button></div>
+  <div class="side-bottom"><button class="plan-open" id="openPlans" type="button"><span class="nav-icon"><svg class="ic" aria-hidden="true"><use href="#i-gem"/></svg></span><span>Planos e recursos avançados</span></button></div>
 </aside>
 <section class="main">
-<header class="topbar"><div class="top-left"><button class="mobile-menu" id="mobileMenu" type="button" aria-label="Abrir menu" aria-expanded="false" aria-controls="sidebar">☰</button><div class="mobile-brand">IA Academy AI</div><button class="model-btn" id="modelBtn" type="button" aria-haspopup="dialog">Automático ▾</button><select id="modelSelect" class="hidden" aria-label="Selecionar modelo"><option value="auto">Automático (recomendado)</option><option value="nemotron-lightning-free">Nemotron 3.5 Lightning</option><option value="gemma-4-31b">🔒 Gemma 4 31B (plano Pro)</option></select></div><button class="top-plans" id="openPlansTop" type="button">Ver planos</button><div class="account-tools"><span class="account-email" id="accountEmail"></span><button class="logout" id="logout" type="button">Sair</button><div class="status"><span class="dot" id="dot"></span><span id="status">Conectando…</span></div></div></header>
+<header class="topbar"><div class="top-left"><button class="mobile-menu" id="mobileMenu" type="button" aria-label="Abrir menu" aria-expanded="false" aria-controls="sidebar"><svg class="ic" aria-hidden="true"><use href="#i-menu"/></svg></button><div class="mobile-brand">IA Academy AI</div><button class="model-btn" id="modelBtn" type="button" aria-haspopup="dialog">Automático <svg class="ic" aria-hidden="true"><use href="#i-chevron-down"/></svg></button><select id="modelSelect" class="hidden" aria-label="Selecionar modelo"><option value="auto">Automático (recomendado)</option><option value="nemotron-lightning-free">Nemotron 3.5 Lightning</option><option value="gemma-4-31b">Gemma 4 31B (plano Pro)</option></select></div><button class="top-plans" id="openPlansTop" type="button">Ver planos</button><div class="account-tools"><span class="account-email" id="accountEmail"></span><button class="logout" id="logout" type="button">Sair</button><div class="status"><span class="dot" id="dot"></span><span id="status">Conectando…</span></div></div></header>
 <main class="content">
   <section class="welcome" id="welcome"><div class="hero-logo" aria-label="IA Academy AI"><div class="hero-mark">IA</div><div class="hero-name">IA Academy AI</div></div></section>
   <section class="cards hidden" id="cards"></section>
   <section class="chat" id="chat" aria-live="polite"></section>
   <section class="plans-view hidden" id="projectsView">
-    <button class="back-chat" id="backFromProjects" type="button">← Voltar ao chat</button>
+    <button class="back-chat" id="backFromProjects" type="button"><svg class="ic" aria-hidden="true"><use href="#i-arrow-left"/></svg> Voltar ao chat</button>
     <div class="plans-head"><div class="eyebrow">Workspace pessoal</div><h2>Meus projetos</h2><p>Crie espaços para organizar ideias, objetivos e contexto. Abra um projeto para continuar trabalhando com a IA.</p></div>
     <div class="memory-editor"><input id="projectName" maxlength="100" placeholder="Nome do projeto" style="flex:1;min-width:0;border:1px solid var(--line);background:#171717;border-radius:10px;color:var(--text);padding:12px"><textarea id="projectDescription" maxlength="5000" rows="2" placeholder="Descrição e contexto do projeto"></textarea><button id="createProject" type="button">Criar projeto</button></div>
     <div id="projectNotice" class="plan-notice" aria-live="polite">Seus projetos são privados na sua conta.</div>
     <div id="projectList" class="memory-list"></div>
   </section>
   <section class="plans-view hidden" id="memoryView">
-    <button class="back-chat" id="backFromMemory" type="button">← Voltar ao chat</button>
+    <button class="back-chat" id="backFromMemory" type="button"><svg class="ic" aria-hidden="true"><use href="#i-arrow-left"/></svg> Voltar ao chat</button>
     <div class="plans-head"><div class="eyebrow">Memória controlada por você</div><h2>Minha memória</h2><p>Salve preferências e informações úteis para a IA considerar nas próximas conversas. Você pode apagar qualquer item quando quiser.</p></div>
     <div class="memory-editor"><textarea id="memoryInput" maxlength="2000" rows="3" placeholder="Ex.: Prefiro respostas objetivas e exemplos práticos."></textarea><button id="saveMemory" type="button">Salvar memória</button></div>
     <div id="memoryNotice" class="plan-notice" aria-live="polite">As memórias ficam privadas na sua conta.</div>
     <div id="memoryList" class="memory-list"></div>
   </section>
-  <section class="plans-view hidden" id="plansView"><button class="back-chat" id="backChat" type="button">← Voltar ao chat</button><div class="plans-head"><div class="eyebrow">IA Academy AI · Recursos premium</div><h2>Planos IA Academy</h2><p>Cada plano sobe um nível de qualidade: quanto maior o plano, melhor o modelo, mais mensagens e mais recursos profissionais.</p></div><div class="plan-grid"><article class="product-plan"><span class="plan-tag">Nível 1 · Essencial</span><h3>Gratuito</h3><div class="plan-price">R$ 0,00 <small>/ mês</small></div><ul><li>Nemotron 3.5 Lightning e Academy Rápido</li><li>Histórico, memória e projetos</li><li>500 mensagens por dia</li><li>Qualidade essencial para começar</li></ul><button type="button" data-plan-id="free">Plano atual / gratuito</button></article><article class="product-plan"><span class="plan-tag">Nível 2 · Plus</span><h3>Academy Plus</h3><div class="plan-price">R$ 39,90 <small>/ mês</small></div><ul><li><strong>Gemma 4 26B:</strong> um nível abaixo do Gemma 31B</li><li>2.000 mensagens por dia</li><li>Respostas mais completas e profundas</li><li>Projetos e memória ampliados</li></ul><button type="button" data-plan-id="plus">Assinar</button></article><article class="product-plan featured"><span class="plan-tag">Nível 3 · Profissional ⭐</span><h3>Academy Pro</h3><div class="plan-price">R$ 79,90 <small>/ mês</small></div><ul><li><strong>🔒 Gemma 4 31B:</strong> modelo pago, exclusivo do Academy Pro</li><li>5.000 mensagens por dia</li><li>Qualidade profissional para trabalho e código</li><li>Prioridade nas respostas</li><li>Ferramentas avançadas de criação</li></ul><button type="button" data-plan-id="pro">Assinar</button></article><article class="product-plan"><span class="plan-tag">Nível 4 · Máximo 👑</span><h3>Academy Ultra</h3><div class="plan-price">R$ 129,90 <small>/ mês</small></div><ul><li><strong>GLM 5.3 Ultra:</strong> acima do Gemma em código e contexto longo</li><li>10.000 mensagens por dia</li><li>Qualidade máxima da plataforma</li><li>Raciocínio avançado e respostas aprofundadas</li><li>Todos os modelos e recursos liberados</li></ul><button type="button" data-plan-id="ultra">Assinar</button></article></div><div class="plan-notice"><strong>Pagamento por Pix manual.</strong> Toque em <strong>Assinar</strong>: abre o WhatsApp com a mensagem pronta, a gente te passa a chave Pix por lá e, depois que o Pix cair, seu plano é liberado na sua conta por 30 dias. Nenhuma chave Pix fica exposta no site.</div><div class="plan-notice" id="planNotice">Entre na sua conta e toque em Assinar no plano que você quer. A mensagem já vai com seu e-mail para a liberação ser na conta certa.</div></section>
-<section class="plans-view hidden" id="adminView"><button class="back-chat" id="backFromAdmin" type="button">← Voltar ao chat</button><div class="plans-head"><div class="eyebrow">Administração</div><h2>Painel administrativo</h2><p>Pix caiu? Libere o plano do cliente aqui em 1 clique. Só contas autorizadas no servidor acessam.</p></div><div class="plan-notice"><strong>Liberar plano (Pix manual)</strong><br><label>E-mail da conta do cliente<br><input id="adminEmail" type="email" maxlength="254" placeholder="cliente@email.com" style="width:100%;margin:8px 0;padding:11px;border-radius:10px;border:1px solid var(--line);background:#121212;color:#fff"></label><label>Plano<br><select id="adminPlan" style="width:100%;margin:8px 0;padding:11px;border-radius:10px;border:1px solid var(--line);background:#121212;color:#fff"><option value="plus">Academy Plus — R$ 39,90</option><option value="pro" selected>Academy Pro — R$ 79,90</option><option value="ultra">Academy Ultra — R$ 129,90</option><option value="free">Gratuito — R$ 0,00</option></select></label><button id="adminActivate" type="button" style="width:100%;padding:12px;border:0;border-radius:10px;background:#adadad;color:#1c1c1c;font-weight:800;cursor:pointer">Liberar plano agora</button></div><div class="plan-notice" id="adminNotice" aria-live="polite">Carregando…</div><div class="plan-notice"><strong>Usuários cadastrados</strong> <button id="adminRefresh" type="button" style="float:right;border:1px solid var(--line);background:#1a1a1a;color:#fff;border-radius:8px;padding:6px 10px;cursor:pointer">Atualizar</button><div id="adminUsers" style="margin-top:12px"></div></div><pre id="adminData" style="white-space:pre-wrap;border:1px solid var(--line);border-radius:12px;padding:15px;background:#161616;color:var(--muted);font-size:12px"></pre></section>
+  <section class="plans-view hidden" id="plansView"><button class="back-chat" id="backChat" type="button"><svg class="ic" aria-hidden="true"><use href="#i-arrow-left"/></svg> Voltar ao chat</button><div class="plans-head"><div class="eyebrow">IA Academy AI · Recursos premium</div><h2>Planos IA Academy</h2><p>Cada plano sobe um nível de qualidade: quanto maior o plano, melhor o modelo, mais mensagens e mais recursos profissionais.</p></div><div class="plan-grid"><article class="product-plan"><span class="plan-tag">Nível 1 · Essencial</span><h3>Gratuito</h3><div class="plan-price">R$ 0,00 <small>/ mês</small></div><ul><li>Nemotron 3.5 Lightning e Academy Rápido</li><li>Histórico, memória e projetos</li><li>500 mensagens por dia</li><li>Qualidade essencial para começar</li></ul><button type="button" data-plan-id="free">Plano atual / gratuito</button></article><article class="product-plan"><span class="plan-tag">Nível 2 · Plus</span><h3>Academy Plus</h3><div class="plan-price">R$ 39,90 <small>/ mês</small></div><ul><li><strong>Gemma 4 26B:</strong> um nível abaixo do Gemma 31B</li><li>2.000 mensagens por dia</li><li>Respostas mais completas e profundas</li><li>Projetos e memória ampliados</li></ul><button type="button" data-plan-id="plus">Assinar</button></article><article class="product-plan featured"><span class="plan-tag">Nível 3 · Profissional <svg class="ic" aria-hidden="true"><use href="#i-star"/></svg></span><h3>Academy Pro</h3><div class="plan-price">R$ 79,90 <small>/ mês</small></div><ul><li><strong>Gemma 4 31B:</strong> modelo pago, exclusivo do Academy Pro</li><li>5.000 mensagens por dia</li><li>Qualidade profissional para trabalho e código</li><li>Prioridade nas respostas</li><li>Ferramentas avançadas de criação</li></ul><button type="button" data-plan-id="pro">Assinar</button></article><article class="product-plan"><span class="plan-tag">Nível 4 · Máximo <svg class="ic" aria-hidden="true"><use href="#i-crown"/></svg></span><h3>Academy Ultra</h3><div class="plan-price">R$ 129,90 <small>/ mês</small></div><ul><li><strong>GLM 5.3 Ultra:</strong> acima do Gemma em código e contexto longo</li><li>10.000 mensagens por dia</li><li>Qualidade máxima da plataforma</li><li>Raciocínio avançado e respostas aprofundadas</li><li>Todos os modelos e recursos liberados</li></ul><button type="button" data-plan-id="ultra">Assinar</button></article></div><div class="plan-notice"><strong>Pagamento por Pix manual.</strong> Toque em <strong>Assinar</strong>: abre o WhatsApp com a mensagem pronta, a gente te passa a chave Pix por lá e, depois que o Pix cair, seu plano é liberado na sua conta por 30 dias. Nenhuma chave Pix fica exposta no site.</div><div class="plan-notice" id="planNotice">Entre na sua conta e toque em Assinar no plano que você quer. A mensagem já vai com seu e-mail para a liberação ser na conta certa.</div></section>
+<section class="plans-view hidden" id="adminView"><button class="back-chat" id="backFromAdmin" type="button"><svg class="ic" aria-hidden="true"><use href="#i-arrow-left"/></svg> Voltar ao chat</button><div class="plans-head"><div class="eyebrow">Administração</div><h2>Painel administrativo</h2><p>Pix caiu? Libere o plano do cliente aqui em 1 clique. Só contas autorizadas no servidor acessam.</p></div><div class="plan-notice"><strong>Liberar plano (Pix manual)</strong><br><label>E-mail da conta do cliente<br><input id="adminEmail" type="email" maxlength="254" placeholder="cliente@email.com" style="width:100%;margin:8px 0;padding:11px;border-radius:10px;border:1px solid var(--line);background:#121212;color:#fff"></label><label>Plano<br><select id="adminPlan" style="width:100%;margin:8px 0;padding:11px;border-radius:10px;border:1px solid var(--line);background:#121212;color:#fff"><option value="plus">Academy Plus — R$ 39,90</option><option value="pro" selected>Academy Pro — R$ 79,90</option><option value="ultra">Academy Ultra — R$ 129,90</option><option value="free">Gratuito — R$ 0,00</option></select></label><button id="adminActivate" type="button" style="width:100%;padding:12px;border:0;border-radius:10px;background:#adadad;color:#1c1c1c;font-weight:800;cursor:pointer">Liberar plano agora</button></div><div class="plan-notice" id="adminNotice" aria-live="polite">Carregando…</div><div class="plan-notice"><strong>Usuários cadastrados</strong> <button id="adminRefresh" type="button" style="float:right;border:1px solid var(--line);background:#1a1a1a;color:#fff;border-radius:8px;padding:6px 10px;cursor:pointer">Atualizar</button><div id="adminUsers" style="margin-top:12px"></div></div><pre id="adminData" style="white-space:pre-wrap;border:1px solid var(--line);border-radius:12px;padding:15px;background:#161616;color:var(--muted);font-size:12px"></pre></section>
 </main>
 <div class="composer-wrap"><div class="attach-bar hidden" id="attachBar"></div>
 <div class="plus-menu hidden" id="plusMenu" role="menu" aria-label="Adicionar">
- <button type="button" data-plus="camera"><span>📷</span> Câmera</button>
- <button type="button" data-plus="photos"><span>🖼</span> Fotos</button>
- <button type="button" data-plus="files"><span>📎</span> Arquivos</button>
- <button type="button" data-plus="image"><span>🎨</span> Criar imagem</button>
- <button type="button" data-plus="video"><span>🎬</span> Criar vídeo</button>
- <button type="button" data-plus="plugins"><span>🧩</span> Plugins</button>
- <button type="button" data-plus="think" id="thinkBtn"><span>🧠</span> Pensar mais <em id="thinkState"></em></button>
+ <button type="button" data-plus="camera"><span><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg></span> Câmera</button>
+ <button type="button" data-plus="photos"><span><svg class="ic" aria-hidden="true"><use href="#i-image"/></svg></span> Fotos</button>
+ <button type="button" data-plus="files"><span><svg class="ic" aria-hidden="true"><use href="#i-paperclip"/></svg></span> Arquivos</button>
+ <button type="button" data-plus="image"><span><svg class="ic" aria-hidden="true"><use href="#i-image-plus"/></svg></span> Criar imagem</button>
+ <button type="button" data-plus="video"><span><svg class="ic" aria-hidden="true"><use href="#i-clapper"/></svg></span> Criar vídeo</button>
+ <button type="button" data-plus="plugins"><span><svg class="ic" aria-hidden="true"><use href="#i-puzzle"/></svg></span> Plugins</button>
+ <button type="button" data-plus="think" id="thinkBtn"><span><svg class="ic" aria-hidden="true"><use href="#i-brain"/></svg></span> Pensar mais <em id="thinkState"></em></button>
 </div>
 <input class="hidden" id="cameraInput" type="file" accept="image/*" capture="environment">
 <input class="hidden" id="photosInput" type="file" accept="image/*" multiple>
 <input class="hidden" id="filesInput" type="file" accept="image/*,.txt,.md,.csv,.json,.pdf,.docx,.log,.xml,.html,.js,.py,text/plain,application/pdf" multiple>
-<form class="composer" id="form"><button class="mic plus-btn" id="plusBtn" type="button" aria-label="Adicionar: câmera, fotos, arquivos e mais" aria-haspopup="menu" aria-expanded="false">＋</button><textarea id="input" rows="1" placeholder="Pergunte alguma coisa à IA Academy…" maxlength="12000"></textarea><button class="mic" id="micBtn" type="button" aria-label="Falar por microfone" title="Ditado por microfone">🎙</button><button class="mic call-open" id="callBtn" type="button" aria-label="Chamada de voz com a IA" title="Chamada de voz">📞</button><button class="send" id="send" type="submit" aria-label="Enviar mensagem">↑</button></form><div class="footnote" id="voiceNotice" aria-live="polite"></div><div class="footnote">A IA pode cometer erros. Confira informações importantes.</div></div>
+<form class="composer" id="form"><button class="mic plus-btn" id="plusBtn" type="button" aria-label="Adicionar: câmera, fotos, arquivos e mais" aria-haspopup="menu" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg></button><textarea id="input" rows="1" placeholder="Pergunte alguma coisa à IA Academy…" maxlength="12000"></textarea><button class="mic" id="micBtn" type="button" aria-label="Falar por microfone" title="Ditado por microfone"><svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg></button><button class="mic call-open" id="callBtn" type="button" aria-label="Chamada de voz com a IA" title="Chamada de voz"><svg class="ic" aria-hidden="true"><use href="#i-audio"/></svg></button><button class="send" id="send" type="submit" aria-label="Enviar mensagem"><svg class="ic" aria-hidden="true"><use href="#i-arrow-up"/></svg></button></form><div class="footnote" id="voiceNotice" aria-live="polite"></div><div class="footnote">A IA pode cometer erros. Confira informações importantes.</div></div>
 </section>
 </div>
 <div class="voice-call hidden" id="voiceCall" role="dialog" aria-modal="true" aria-label="Chamada de voz com a IA">
@@ -239,9 +260,9 @@ textarea{min-height:44px}
  <div class="voice-status" id="voiceStatus">Toque para falar</div>
  <div class="voice-transcript" id="voiceTranscript" aria-live="polite"></div>
  <div class="voice-actions">
-  <button class="voice-round" id="voiceCamera" type="button" aria-label="Câmera" title="Câmera">📷</button>
-  <button class="voice-round" id="voiceMute" type="button" aria-pressed="false" aria-label="Mudo" title="Mudo">🎙</button>
-  <button class="voice-round end" id="voiceEnd" type="button" aria-label="Encerrar chamada" title="Encerrar">✕</button>
+  <button class="voice-round" id="voiceCamera" type="button" aria-label="Câmera" title="Câmera"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg></button>
+  <button class="voice-round" id="voiceMute" type="button" aria-pressed="false" aria-label="Mudo" title="Mudo"><svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg></button>
+  <button class="voice-round end" id="voiceEnd" type="button" aria-label="Encerrar chamada" title="Encerrar"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
  </div>
 </div>
 <div class="sheet-wrap hidden" id="modelSheetWrap" role="dialog" aria-modal="true" aria-label="Escolher modelo">
@@ -250,8 +271,8 @@ textarea{min-height:44px}
   <h2>Modelo</h2>
   <div class="sheet-sub">Escolha o modelo da IA Academy. Modelos com selo são dos planos pagos.</div>
   <div id="modelList"></div>
-  <button class="sheet-row" id="moreModels" type="button"><span>Mais modelos</span><span>›</span></button>
-  <button class="sheet-row" id="effortRow" type="button"><span>Esforço</span><span id="effortValue">Equilibrado ›</span></button>
+  <button class="sheet-row" id="moreModels" type="button"><span>Mais modelos</span><span><svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></span></button>
+  <button class="sheet-row" id="effortRow" type="button"><span>Esforço</span><span id="effortValue">Equilibrado</span></button>
   <div class="effort-opts hidden" id="effortOpts">
    <button type="button" data-effort="rapido">Rápido</button>
    <button type="button" data-effort="equilibrado">Equilibrado</button>
@@ -488,7 +509,7 @@ const FALLBACK_MODELS=[
  {id:'gemma-4-26b',label:'Gemma 4 26B',description:'Um nível abaixo do Gemma 31B',minPlan:'plus'},
  {id:'gemma-4-31b',label:'Gemma 4 31B',description:'Qualidade profissional, modelo pago',minPlan:'pro'},
  {id:'glm-5-3-ultra',label:'GLM 5.3 Ultra',description:'Acima do Gemma em código e contexto longo',minPlan:'ultra'}];
-function cleanLabel(m){return m.label.replace(/^🔒\s*/,'').replace(/\s*\(plano \w+\)$/,'').replace(/\s*\(\w+\)$/,'').replace(/ grátis$/,'');}
+function cleanLabel(m){return m.label.replace(/\s*\(plano \w+\)$/,'').replace(/\s*\(\w+\)$/,'').replace(/ grátis$/,'');}
 function applyModelLocks(){renderModelSheet();}
 function currentModel(){return document.getElementById('modelSelect').value||'auto';}
 function renderModelSheet(){
@@ -496,27 +517,27 @@ function renderModelSheet(){
  const list=catalog.length?catalog:FALLBACK_MODELS;
  const keep=sel.value;sel.innerHTML='';list.forEach(m=>{const o=document.createElement('option');o.value=m.id;o.textContent=cleanLabel(m);sel.appendChild(o);});sel.value=list.some(m=>m.id===keep)?keep:'auto';
  const cur=list.find(m=>m.id===currentModel())||list[0];
- document.getElementById('modelBtn').textContent=cleanLabel(cur)+' ▾';
+ document.getElementById('modelBtn').innerHTML=cleanLabel(cur)+' <svg class="ic" aria-hidden="true"><use href="#i-chevron-down"/></svg>';
  const box=document.getElementById('modelList');box.innerHTML='';
  const visible=showAllModels?list:list.slice(0,4);
  visible.forEach(m=>{
   const locked=(PLAN_RANK[userPlan]??0)<(PLAN_RANK[m.minPlan]??0);
   const b=document.createElement('button');b.type='button';b.className='model-row';b.dataset.modelId=m.id;
   const left=document.createElement('span');
-  const name=document.createElement('span');name.className='m-name';name.textContent=(locked?'🔒 ':'')+cleanLabel(m);
+  const name=document.createElement('span');name.className='m-name';if(locked)name.innerHTML='<svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg>';name.appendChild(document.createTextNode(cleanLabel(m)));
   const badge=document.createElement('span');badge.className='badge '+m.minPlan;badge.textContent=PLAN_BADGE[m.minPlan]||m.minPlan;name.appendChild(badge);
   const desc=document.createElement('div');desc.className='m-desc';desc.textContent=m.description||'';
   left.append(name,desc);b.appendChild(left);
-  if(m.id===currentModel()){const c=document.createElement('span');c.className='m-check';c.textContent='✓';b.appendChild(c);}
+  if(m.id===currentModel()){const c=document.createElement('span');c.className='m-check';c.innerHTML='<svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>';b.appendChild(c);}
   b.onclick=()=>{
-   if(locked){closeModelSheet();openPlans();document.getElementById('planNotice').textContent='🔒 '+cleanLabel(m)+' é do plano '+(PLAN_BADGE[m.minPlan]||m.minPlan)+'. Veja os planos para liberar. Nenhuma cobrança foi feita.';return;}
+   if(locked){closeModelSheet();openPlans();document.getElementById('planNotice').textContent=cleanLabel(m)+' é do plano '+(PLAN_BADGE[m.minPlan]||m.minPlan)+'. Veja os planos para liberar. Nenhuma cobrança foi feita.';return;}
    sel.value=m.id;renderModelSheet();closeModelSheet();
   };
   box.appendChild(b);
  });
  document.getElementById('moreModels').classList.toggle('hidden',showAllModels||list.length<=4);
  document.querySelectorAll('[data-effort]').forEach(b=>b.classList.toggle('sel',b.dataset.effort===effort));
- document.getElementById('effortValue').textContent=({rapido:'Rápido',equilibrado:'Equilibrado',profundo:'Profundo'}[effort]||'Equilibrado')+' ›';
+ document.getElementById('effortValue').textContent=({rapido:'Rápido',equilibrado:'Equilibrado',profundo:'Profundo'}[effort]||'Equilibrado');
 }
 function openModelSheet(){renderModelSheet();document.getElementById('modelSheetWrap').classList.remove('hidden');}
 function closeModelSheet(){document.getElementById('modelSheetWrap').classList.add('hidden');}
@@ -586,7 +607,7 @@ form.onsubmit=async e=>{
  const text=(rawText||'Analise o anexo, por favor.')+(textFiles.length?'\n\n'+textFiles.map(a=>'[Arquivo '+a.name+']\n'+a.text).join('\n\n'):'');
  const sentAttachments=attachments;attachments=[];renderAttachments();
  welcome.classList.add('hidden');cards.classList.add('hidden');input.value='';input.style.height='auto';
- const userBox=add('user',rawText||'📎 Anexo enviado');
+ const userBox=add('user',rawText||'Anexo enviado');
  sentAttachments.filter(a=>a.dataUrl).forEach(a=>{const img=document.createElement('img');img.className='attached';img.src=a.dataUrl;img.alt=a.name;userBox.appendChild(img);});
  history.push({role:'user',content:text.slice(0,12000)});send.disabled=true;persistMessage('user',text).catch(()=>{});const wait=add('assistant','Preparando resposta…');const payload=JSON.stringify({messages:history.slice(-8),projectContext:activeProjectContext,modelId:document.getElementById('modelSelect').value,effort,attachments:sentAttachments.filter(a=>a.dataUrl).map(a=>({name:a.name,type:a.type,dataUrl:a.dataUrl}))});
  try{let reply='';try{callAbort=new AbortController();const r=await fetch('/api/chat/stream',{method:'POST',headers:await authHeaders(),body:payload,signal:callAbort.signal});if(!r.ok||!r.body)throw new Error(((await r.json().catch(()=>({}))).error)||('Erro '+r.status));const reader=r.body.getReader(),dec=new TextDecoder();let buf='';while(true){const {done,value}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});const parts=buf.split('\n\n');buf=parts.pop();for(const part of parts){if(!part.startsWith('data:'))continue;const data=JSON.parse(part.slice(5));if(data.error)throw new Error(data.error);if(data.delta){reply+=data.delta;wait.textContent=reply;chat.scrollTop=chat.scrollHeight;}}}if(!reply)throw new Error('Resposta vazia');}catch(streamErr){if(reply)throw streamErr;const r=await fetch('/api/chat',{method:'POST',headers:await authHeaders(),body:payload});const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||streamErr.message);reply=data.reply;wait.textContent=reply;}history.push({role:'assistant',content:reply});try{await persistMessage('assistant',reply);}catch(saveError){add('error','A resposta foi gerada, mas não pôde ser salva no histórico.');}}
@@ -914,13 +935,13 @@ callBtn.onclick=async()=>{warmVoice();
  if(!authSession){voiceFallback('Entre na sua conta para usar a chamada de voz.');authGate.classList.remove('hidden');return;}
  if(!canRecord){voiceFallback('Seu aparelho/navegador não suporta chamada de voz aqui. Tente o Chrome atualizado ou use o chat digitando.');return;}
  fetch('/api/health',{cache:'no-store'}).catch(()=>{});callActive=true;callListening=false;
- try{callStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1,sampleRate:16000}});}catch(e){callActive=false;voiceFallback('Permita o microfone no navegador para falar.');return;}callMuted=false;callErrors=0;lastSpoken='';try{callAudio.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';callAudio.play().catch(()=>{});if('speechSynthesis' in window)speechSynthesis.getVoices();}catch(e){}voiceMute.setAttribute('aria-pressed','false');voiceMute.textContent='🎙';
+ try{callStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1,sampleRate:16000}});}catch(e){callActive=false;voiceFallback('Permita o microfone no navegador para falar.');return;}callMuted=false;callErrors=0;lastSpoken='';try{callAudio.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';callAudio.play().catch(()=>{});if('speechSynthesis' in window)speechSynthesis.getVoices();}catch(e){}voiceMute.setAttribute('aria-pressed','false');voiceMute.innerHTML='<svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg>';
  voiceTranscript.textContent='';voiceCall.classList.remove('hidden');
  setCallState('listening','Ouvindo você…');listenCall();
 };
 voiceMute.onclick=()=>{
  callMuted=!callMuted;voiceMute.setAttribute('aria-pressed',String(callMuted));
- voiceMute.textContent=callMuted?'🔇':'🎙';
+ voiceMute.innerHTML='<svg class="ic" aria-hidden="true"><use href="#i-'+(callMuted?'mic-off':'mic')+'"/></svg>';
  if(callMuted){callTurnSeq++;stopBargeIn();if(callAbort){try{callAbort.abort();}catch(e){}callAbort=null;}callBusy=false;callListening=false;stopRecording();stopSpeaking();setCallState('','Toque para falar');}
  else if(callActive&&!callBusy)listenCall();
 };
@@ -946,7 +967,7 @@ function renderAttachments(){
   const chip=document.createElement('div');chip.className='attach-chip';
   if(a.dataUrl){const img=document.createElement('img');img.src=a.dataUrl;img.alt='';chip.appendChild(img);}
   const label=document.createElement('span');label.textContent=a.name;chip.appendChild(label);
-  const x=document.createElement('button');x.type='button';x.textContent='✕';x.setAttribute('aria-label','Remover anexo');
+  const x=document.createElement('button');x.type='button';x.innerHTML='<svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>';x.setAttribute('aria-label','Remover anexo');
   x.onclick=()=>{attachments.splice(i,1);renderAttachments();};chip.appendChild(x);attachBar.appendChild(chip);
  });
 }
@@ -1001,22 +1022,22 @@ async function handleFiles(fileList){
     const cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(bmp.width*scale));cv.height=Math.max(1,Math.round(bmp.height*scale));
     cv.getContext('2d').drawImage(bmp,0,0,cv.width,cv.height);
     attachments.push({name:(file.name||'imagem').replace(/\.[^.]+$/,'')+'.jpg',type:'image/jpeg',dataUrl:cv.toDataURL('image/jpeg',0.82)});
-    voiceFallback('📷 Foto pronta. Escreva a pergunta e toque em enviar.');
+    voiceFallback('Foto pronta. Escreva a pergunta e toque em enviar.');
    }catch(e){voiceFallback('Não consegui ler essa foto neste aparelho. Tente JPG ou PNG.');}
   }else if(file.type==='application/pdf'||/\.pdf$/i.test(file.name)){
    try{const text=await extractPdfText(file);
-    if(text){attachments.push({name:file.name,type:'text/plain',text});voiceFallback('📄 PDF lido. Escreva a pergunta e toque em enviar.');}
+    if(text){attachments.push({name:file.name,type:'text/plain',text});voiceFallback('PDF lido. Escreva a pergunta e toque em enviar.');}
     else voiceFallback('Esse PDF parece ser só imagem escaneada, sem texto. Manda foto da página que eu leio.');
    }catch(e){voiceFallback('Não consegui ler esse PDF. Tente outro arquivo ou foto da página.');}
   }else if(/\.docx$/i.test(file.name)){
    try{const text=await extractDocxText(file);
-    if(text){attachments.push({name:file.name,type:'text/plain',text});voiceFallback('📄 Documento lido. Escreva a pergunta e toque em enviar.');}
+    if(text){attachments.push({name:file.name,type:'text/plain',text});voiceFallback('Documento lido. Escreva a pergunta e toque em enviar.');}
     else voiceFallback('Não achei texto nesse documento.');
    }catch(e){voiceFallback('Não consegui ler esse documento.');}
   }else if(/text|json|csv|markdown|xml|javascript/.test(file.type)||/\.(txt|md|csv|json|log|xml|html|js|py)$/i.test(file.name)){
    const text=(await file.text()).slice(0,12000);
    attachments.push({name:file.name,type:'text/plain',text});
-   voiceFallback('📎 Arquivo lido. Escreva a pergunta e toque em enviar.');
+   voiceFallback('Arquivo lido. Escreva a pergunta e toque em enviar.');
   }else voiceFallback('Ainda não leio esse tipo. Use foto, PDF, Word .docx, .txt, .md, .csv ou .json.');
  }
  renderAttachments();input.focus();
@@ -1024,7 +1045,7 @@ async function handleFiles(fileList){
 document.getElementById('cameraInput').onchange=async e=>{const wasCall=callActive;await handleFiles(e.target.files);e.target.value='';if(wasCall)endCall();};
 document.getElementById('photosInput').onchange=e=>{handleFiles(e.target.files);e.target.value='';};
 document.getElementById('filesInput').onchange=e=>{handleFiles(e.target.files);e.target.value='';};
-function updateThink(){document.getElementById('thinkState').textContent=effort==='profundo'?'ligado ✓':'';}
+function updateThink(){document.getElementById('thinkState').textContent=effort==='profundo'?'ligado':'';}
 updateThink();
 plusMenu.addEventListener('click',e=>{
  const b=e.target.closest('[data-plus]');if(!b)return;setPlusMenu(false);
@@ -1032,13 +1053,13 @@ plusMenu.addEventListener('click',e=>{
  if(action==='camera')document.getElementById('cameraInput').click();
  else if(action==='photos')document.getElementById('photosInput').click();
  else if(action==='files')document.getElementById('filesInput').click();
- else if(action==='image'){pendingAction='image';input.placeholder='Descreva a imagem que você quer criar…';voiceFallback('🎨 Criar imagem: descreva e toque em enviar.');input.focus();}
- else if(action==='video'){pendingAction='video';input.placeholder='Descreva o vídeo que você quer…';voiceFallback('🎬 Criar vídeo: descreva sua ideia e toque em enviar.');input.focus();}
- else if(action==='plugins'){voiceFallback('🧩 Plugins ainda não estão ligados. Hoje você já tem memória, projetos, modelos e chamada de voz no menu.');}
+ else if(action==='image'){pendingAction='image';input.placeholder='Descreva a imagem que você quer criar…';voiceFallback('Criar imagem: descreva e toque em enviar.');input.focus();}
+ else if(action==='video'){pendingAction='video';input.placeholder='Descreva o vídeo que você quer…';voiceFallback('Criar vídeo: descreva sua ideia e toque em enviar.');input.focus();}
+ else if(action==='plugins'){voiceFallback('Plugins ainda não estão ligados. Hoje você já tem memória, projetos, modelos e chamada de voz no menu.');}
  else if(action==='think'){
   effort=effort==='profundo'?'equilibrado':'profundo';localStorage.setItem('academy-effort',effort);
   updateThink();renderModelSheet();
-  voiceFallback(effort==='profundo'?'🧠 Pensar mais ligado: respostas mais profundas (pode demorar um pouco mais).':'Pensar mais desligado.');
+  voiceFallback(effort==='profundo'?'Pensar mais ligado: respostas mais profundas (pode demorar um pouco mais).':'Pensar mais desligado.');
  }
 });
 function runPendingAction(text){
@@ -1061,7 +1082,7 @@ function runPendingAction(text){
 /* Vídeo animado real no aparelho: imagem gerada + zoom suave gravado em WebM.
    Vídeo de IA (texto->vídeo) é pago nos provedores; isto é honesto e grátis. */
 async function makeAnimatedVideo(text){
- const box=add('assistant','🎬 Criando seu vídeo animado…');
+ const box=add('assistant','Criando seu vídeo animado…');
  const fail=msg=>{box.className='msg error';box.textContent=msg;
   history.push({role:'assistant',content:msg});persistMessage('assistant',msg).catch(()=>{});};
  if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream)

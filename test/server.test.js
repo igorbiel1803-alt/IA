@@ -501,3 +501,11 @@ test("velocidade radical: corrida modelos gratis (inclui plano Gratis), cache co
     assert.equal(r.status, 401);
   } finally { proc.kill(); }
 });
+
+test("sem emojis: icones profissionais SVG em botoes e menus", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  assert.doesNotMatch(html, /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}]/u);
+  for (const id of ["i-camera","i-image","i-paperclip","i-mic","i-mic-off","i-audio","i-lock","i-gem","i-brain","i-clapper"]) assert.match(html, new RegExp('id="'+id+'"'));
+  assert.match(html, /class="ic"/);
+});

@@ -74,7 +74,7 @@ const MODEL_CATALOG = [
   { id: "nemotron-lightning-free", description: "Entrada rápida para o dia a dia", label: "Nemotron 3.5 Lightning", minPlan: "free", tier: "free", override: "nvidia/nemotron-3.5-lightning:free" },
   { id: "fast-free", description: "Respostas rápidas para tarefas simples", label: "Academy Rápido", minPlan: "free", tier: "free", override: "liquid/lfm-3-1.7b:free" },
   { id: "gemma-4-26b", description: "Um nível abaixo do Gemma 31B, mais completo que o Grátis", label: "Gemma 4 26B", minPlan: "plus", tier: "plus", override: "google/gemma-4-26b-a4b-it:free" },
-  { id: "gemma-4-31b", description: "Qualidade profissional, modelo pago", label: "🔒 Gemma 4 31B (plano Pro)", minPlan: "pro", tier: "pro", override: "" },
+  { id: "gemma-4-31b", description: "Qualidade profissional, modelo pago", label: "Gemma 4 31B (plano Pro)", minPlan: "pro", tier: "pro", override: "" },
   { id: "glm-5-3-ultra", description: "Acima do Gemma em código, raciocínio e contexto longo", label: "GLM 5.3 Ultra", minPlan: "ultra", tier: "ultra", override: "z-ai/glm-5.3:free" }
 ];
 function selectedModel(id) {
