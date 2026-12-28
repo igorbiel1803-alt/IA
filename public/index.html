@@ -190,7 +190,7 @@ textarea{min-height:44px}
 .mic .ic,.send .ic{width:21px;height:21px}
 .plus-menu button>span{display:grid;place-items:center;width:34px;height:34px;border:1px solid #333;border-radius:10px;background:#1c1c1c}
 .plus-menu button>span .ic{width:20px;height:20px}
-.voice-round .ic{width:26px;height:26px}
+.voice-round .ic{width:26px;height:26px}.voice-test{height:52px;padding:0 18px;border-radius:999px;border:1px solid #404040;background:#fff;color:#000;font-size:15px;font-weight:760}
 .model-btn .ic{width:16px;height:16px;margin-left:5px}
 .back-chat{display:inline-flex;align-items:center;gap:7px}.back-chat .ic{width:18px;height:18px}
 .plan-tag{display:inline-flex;align-items:center;gap:6px}.plan-tag .ic{width:15px;height:15px}
@@ -262,6 +262,7 @@ textarea{min-height:44px}
  <div class="voice-actions">
   <button class="voice-round" id="voiceCamera" type="button" aria-label="Câmera" title="Câmera"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg></button>
   <button class="voice-round" id="voiceMute" type="button" aria-pressed="false" aria-label="Mudo" title="Mudo"><svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg></button>
+  <button class="voice-test" id="voiceTest" type="button">Testar voz</button>
   <button class="voice-round end" id="voiceEnd" type="button" aria-label="Encerrar chamada" title="Encerrar"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
  </div>
 </div>
@@ -744,7 +745,7 @@ function listenContinuousSR(onPartial){
  });
 }
 function stopRecognition(){if(activeRecog){try{activeRecog.stop();}catch(e){}activeRecog=null;}}
-let callActive=false,callMuted=false,callBusy=false,callErrors=0,speechSeq=0,speechDone=null,lastSpoken='',callAudio=new Audio(),callAudioUrl=null,callStream=null,callAbort=null,callTurnSeq=0,bargeStop=null,callListening=false;callAudio.preload='auto';
+let callActive=false,callMuted=false,callBusy=false,callErrors=0,speechSeq=0,speechDone=null,lastSpoken='',callAudio=new Audio(),callAudioUrl=null,callStream=null,callAbort=null,callTurnSeq=0,bargeStop=null,callListening=false;callAudio.preload='auto';callAudio.muted=false;callAudio.volume=1;callAudio.playsInline=true;
 const voiceCall=document.getElementById('voiceCall'),voiceOrb=document.getElementById('voiceOrb'),
  voiceStatus=document.getElementById('voiceStatus'),voiceTranscript=document.getElementById('voiceTranscript'),
  voiceMute=document.getElementById('voiceMute');
@@ -760,7 +761,7 @@ function pickVoice(){
   if(v.localService===false)n+=8;
   if(v.default)n+=3;
   return n;};
- return vs.map(v=>[score(v),v]).filter(x=>x[0]>=0).sort((a,b)=>b[0]-a[0])[0]?.[1]||null;
+ return vs.map(v=>[score(v),v]).filter(x=>x[0]>=0).sort((a,b)=>b[0]-a[0])[0]?.[1]||vs.find(v=>v.default)||vs[0]||null; /* voz sair primeiro: sem pt-BR usa qualquer voz, mesmo Google se for a unica */
 }
 if('speechSynthesis' in window){pickVoice();speechSynthesis.onvoiceschanged=()=>pickVoice();}
 function cleanSpeechText(text){
@@ -804,25 +805,41 @@ function stopSpeaking(){
 }
 function speakFallback(clean,seq){
  return new Promise(resolve=>{
-  if(!('speechSynthesis' in window)){resolve();return;}
-  const chunks=speechChunks(clean);let i=0;speechDone=resolve;
-  const next=()=>{
-   if(seq!==speechSeq||callMuted||!callActive){if(speechDone===resolve)speechDone=null;resolve();return;}
-   if(i>=chunks.length){if(speechDone===resolve)speechDone=null;resolve();return;}
-   const u=new SpeechSynthesisUtterance(chunks[i++]);
-   u.lang='pt-BR';const v=pickVoice();if(v)u.voice=v;
-   u.rate=1;u.pitch=1;u.volume=1;u.onend=next;u.onerror=next;
-   speechSynthesis.speak(u);
+  if(!('speechSynthesis' in window)){voiceTranscript.textContent='Este navegador não tem voz. Abra no Chrome atualizado e toque em Testar voz.';resolve(false);return;}
+  const chunks=speechChunks(clean);let i=0,anyStarted=false;speechDone=resolve;
+  const finish=ok=>{if(speechDone===resolve)speechDone=null;resolve(ok);};
+  const speakOne=(chunk,retry)=>{
+   if(seq!==speechSeq||callMuted||!callActive){finish(anyStarted);return;}
+   let started=false,settled=false;
+   const done=ok=>{if(settled)return;settled=true;clearTimeout(startTimer);clearTimeout(maxTimer);
+    if(ok){anyStarted=true;i++;next();}
+    else if(!retry)speakOne(chunk,true);
+    else{voiceTranscript.textContent='A voz foi bloqueada neste navegador. Aumente o volume, toque em Testar voz e permita o som do site.';finish(anyStarted);}};
+   const u=new SpeechSynthesisUtterance(chunk);
+   u.lang='pt-BR';const v=retry?null:pickVoice();if(v)u.voice=v;
+   u.rate=1;u.pitch=1;u.volume=1;
+   u.onstart=()=>{started=true;anyStarted=true;};
+   u.onend=()=>done(true);u.onerror=()=>done(started);
+   const startTimer=setTimeout(()=>{if(!started)done(false);},1600);
+   const maxTimer=setTimeout(()=>done(started),Math.min(20000,chunk.length*110+5000));
+   try{speechSynthesis.resume();speechSynthesis.speak(u);}catch(e){done(false);}
   };
-  speechSynthesis.cancel();next();
+  const next=()=>{
+   if(seq!==speechSeq||callMuted||!callActive){finish(anyStarted);return;}
+   if(i>=chunks.length){finish(anyStarted);return;}
+   speakOne(chunks[i],false);
+  };
+  /* Android descarta speak logo apos cancel: so cancela se havia fala e espera um instante. */
+  if(speechSynthesis.speaking||speechSynthesis.pending){speechSynthesis.cancel();setTimeout(next,70);}
+  else next();
  });
 }
 async function fetchTts(text){
- const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),800);
+ const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),2500);
  try{
   const r=await fetch('/api/tts',{method:'POST',headers:await authHeaders(),body:JSON.stringify({text}),signal:ctl.signal});
   if(!r.ok)throw new Error('tts '+r.status);
-  return await r.blob();
+  const blob=await r.blob();if(blob.size<500)throw new Error('tts vazio');return blob;
  }finally{clearTimeout(timer);}
 }
 async function speakReply(text){
@@ -831,12 +848,12 @@ async function speakReply(text){
  if(!clean||clean===lastSpoken)return;
  lastSpoken=clean;
  const seq=++speechSeq;
- setCallState('speaking','IA falando… toque para interromper');startBargeIn();
+ setCallState('speaking','IA falando… toque para interromper');/* sem barge-in automatico: o microfone ouvia a propria voz e cortava a fala; interromper e tocando na esfera */
  const chunks=speechChunks(clean);
  let nextFetch=fetchTts(chunks[0]).catch(()=>null); /* pré-busca próxima frase */
  for(let i=0;i<chunks.length;i++){
   if(seq!==speechSeq||callMuted||!callActive)return;
-  const blob=await nextFetch;
+  const blob=await Promise.race([nextFetch,new Promise(r=>setTimeout(()=>r(null),1400))]); /* voz sair primeiro: natural tem 1,4s, senao aparelho fala */
   if(i+1<chunks.length)nextFetch=fetchTts(chunks[i+1]).catch(()=>null);
   if(seq!==speechSeq||callMuted||!callActive)return;
   if(!blob){await speakFallback(chunks[i],seq);continue;}
@@ -940,11 +957,12 @@ function endCall(){
  voiceCall.classList.add('hidden');
 }
 callBtn.addEventListener('pointerdown',warmVoice);micBtn.addEventListener('pointerdown',warmVoice);
-callBtn.onclick=async()=>{warmVoice();
+function unlockVoice(){try{callAudio.muted=false;callAudio.volume=1;callAudio.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';callAudio.play().catch(()=>{});}catch(e){}try{if('speechSynthesis' in window){speechSynthesis.resume();speechSynthesis.getVoices();const u=new SpeechSynthesisUtterance(' ');u.volume=0;u.lang='pt-BR';speechSynthesis.speak(u);}}catch(e){}}
+callBtn.onclick=async()=>{unlockVoice();warmVoice();
  if(!authSession){voiceFallback('Entre na sua conta para usar a chamada de voz.');authGate.classList.remove('hidden');return;}
  if(!canRecord){voiceFallback('Seu aparelho/navegador não suporta chamada de voz aqui. Tente o Chrome atualizado ou use o chat digitando.');return;}
  fetch('/api/health',{cache:'no-store'}).catch(()=>{});callActive=true;callListening=false;
- try{callStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1,sampleRate:16000}});}catch(e){callActive=false;voiceFallback('Permita o microfone no navegador para falar.');return;}callMuted=false;callErrors=0;lastSpoken='';try{callAudio.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';callAudio.play().catch(()=>{});if('speechSynthesis' in window)speechSynthesis.getVoices();}catch(e){}voiceMute.setAttribute('aria-pressed','false');voiceMute.innerHTML='<svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg>';
+ try{callStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1,sampleRate:16000}});}catch(e){callActive=false;voiceFallback('Permita o microfone no navegador para falar.');return;}callMuted=false;callErrors=0;lastSpoken='';voiceMute.setAttribute('aria-pressed','false');voiceMute.innerHTML='<svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg>';
  voiceTranscript.textContent='';voiceCall.classList.remove('hidden');
  setCallState('listening','Ouvindo você…');listenCall();
 };
@@ -961,6 +979,14 @@ voiceOrb.onclick=()=>{
  interruptCall();
 };
 document.getElementById('voiceCamera').onclick=()=>{document.getElementById('cameraInput').click();};
+document.getElementById('voiceTest').onclick=async()=>{
+ if(!callActive)return;unlockVoice();callMuted=false;voiceMute.setAttribute('aria-pressed','false');
+ callTurnSeq++;stopRecognition();stopRecording();callListening=false;callBusy=true;lastSpoken='';
+ voiceTranscript.textContent='Testando a voz…';
+ await speakReply('Oi, Igor. Minha voz está funcionando.');
+ callBusy=false;
+ if(callActive&&!callMuted)listenCall();
+};
 document.getElementById('voiceEnd').onclick=endCall;
 
 

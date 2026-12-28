@@ -545,7 +545,7 @@ app.get("/api/health", (_req, res) => {
     paymentProvider: "mercado_pago",
     manualPix: true,
     naturalVoice: true,
-    voiceProvider: "edge-tts+fish-free", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:liquid+nemotron-lightning+openrouter-free"
+    voiceProvider: "edge-tts+fish-free", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:liquid+nemotron-lightning+openrouter-free", voiceGuaranteed: true, voiceTest: true
   });
 });
 
@@ -696,24 +696,19 @@ async function edgeTts(text) {
     OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
   const { audioStream } = tts.toStream(text);
   const chunks = [];
-  for await (const c of audioStream) chunks.push(c);
+  await Promise.race([
+    (async () => { for await (const c of audioStream) chunks.push(c); })(),
+    new Promise((_, reject) => setTimeout(() => reject(new Error("edge tts timeout")), 6000))
+  ]);
   const buf = Buffer.concat(chunks);
   if (buf.length < 500) throw new Error("edge tts vazio");
   return { buf, type: "audio/mpeg", model: "edge-pt-BR-FranciscaNeural" };
 }
-app.post("/api/tts", voiceLimiter, async (req, res) => {
-  const auth = await authenticateRequest(req).catch(() => null);
-  if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
-  const text = typeof req.body?.text === "string" ? req.body.text.replace(/\s+/g, " ").trim().slice(0, 620) : "";
-  if (!text) return res.status(400).json({ error: "Texto vazio." });
+async function synthesizeTts(text) {
   const cacheKey = crypto.createHash("sha256").update(text).digest("hex");
   const cached = ttsCache.get(cacheKey);
-  if (cached && Date.now() - cached.at < 10 * 60 * 1000) {
-    res.set({ "Content-Type": cached.type, "Cache-Control": "private, max-age=600" });
-    return res.send(cached.buf);
-  }
+  if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached;
   // Corrida real: Edge TTS pt-BR (sem chave) x Fish grátis x HeyGen grátis.
-  // Antes: timeout 2,5s + parametro speed derrubava tudo e a voz nao saia.
   const attempts = [
     () => edgeTts(text),
     async () => {
@@ -739,16 +734,36 @@ app.post("/api/tts", voiceLimiter, async (req, res) => {
       return { buf, type, model: "heygen/heygen-voice-1-turbo:free" };
     }
   ];
+  const winner = await Promise.any(attempts.map(fn => fn()));
+  if (ttsCache.size >= 50) ttsCache.delete(ttsCache.keys().next().value);
+  const entry = { buf: winner.buf, type: winner.type, model: winner.model, at: Date.now() };
+  ttsCache.set(cacheKey, entry);
+  return entry;
+}
+app.post("/api/tts", voiceLimiter, async (req, res) => {
+  const auth = await authenticateRequest(req).catch(() => null);
+  if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
+  const text = typeof req.body?.text === "string" ? req.body.text.replace(/\s+/g, " ").trim().slice(0, 620) : "";
+  if (!text) return res.status(400).json({ error: "Texto vazio." });
   try {
-    const winner = await Promise.any(attempts.map(fn => fn()));
-    if (ttsCache.size >= 50) ttsCache.delete(ttsCache.keys().next().value);
-    ttsCache.set(cacheKey, { buf: winner.buf, type: winner.type, at: Date.now() });
-    res.set({ "Content-Type": winner.type, "Cache-Control": "private, max-age=600", "X-Voice-Model": winner.model });
+    const winner = await synthesizeTts(text);
+    res.set({ "Content-Type": winner.type, "Cache-Control": "private, max-age=600", "X-Voice-Model": winner.model || "cache" });
     return res.send(winner.buf);
   } catch (e) {
     console.error("TTS corrida falhou:", e?.errors?.map(x => x.message).join(" | ") || e?.message);
   }
   return res.status(503).json({ error: "Voz natural indisponível agora." });
+});
+// Teste de voz do servidor: frase fixa, sem login, para conferir se a voz sai no deploy.
+app.get("/api/tts/test", voiceLimiter, async (_req, res) => {
+  try {
+    const winner = await synthesizeTts("Oi, Igor. Minha voz está funcionando.");
+    res.set({ "Content-Type": winner.type, "Cache-Control": "private, max-age=600", "X-Voice-Model": winner.model || "cache" });
+    return res.send(winner.buf);
+  } catch (e) {
+    console.error("TTS teste falhou:", e?.errors?.map(x => x.message).join(" | ") || e?.message);
+    return res.status(503).json({ error: "Voz natural indisponível agora." });
+  }
 });
 
 // Pré-aquecimento: acorda Render, TLS do OpenRouter e cache de voz ao abrir a chamada.

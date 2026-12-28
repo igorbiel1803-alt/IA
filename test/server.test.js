@@ -452,7 +452,7 @@ test("ligação rápida: STT JSON, TTS paralelo, fala por frase em streaming", a
   for (const trecho of ["pt-BR-FranciscaNeural", "edgeTts", "heygen/heygen-voice-1-turbo:free", 'voice: ""'])
     assert.ok(index.includes(trecho), trecho);
   assert.doesNotMatch(index, /speed: 1\.05/);
-  for (const trecho of ["WAV 16k sempre", "recognizeOnce", "rms>0.008", "ctl.abort(),800"])
+  for (const trecho of ["WAV 16k sempre", "recognizeOnce", "rms>0.008", "ctl.abort(),2500"])
     assert.ok(html.includes(trecho), trecho);
 });
 
@@ -468,6 +468,12 @@ test("chamada tela cheia esfera, toque falar, camera/mudo/X, interrupcao barge-i
     const index = await (await import("node:fs/promises")).readFile(new URL("../server/index.js", import.meta.url), "utf8");
     assert.ok(index.includes("Promise.any(attempts.map"), "STT em corrida paralela");
     assert.ok(index.includes("quotaPromise"), "voz cota em paralelo");
+    // Voz nao sai (2026-12-28): garantia de fala
+    for (const trecho of ["voiceTest","Testar voz","unlockVoice","sem barge-in automatico","voz sair primeiro","A voz foi bloqueada","setTimeout(()=>r(null),1400)","callAudio.volume=1"])
+      assert.ok(html.includes(trecho), trecho);
+    assert.doesNotMatch(html, /setCallState\('speaking'[^;]*startBargeIn/);
+    for (const trecho of ["/api/tts/test","synthesizeTts","edge tts timeout","voiceGuaranteed"])
+      assert.ok(index.includes(trecho), trecho);
   } finally { proc.kill(); }
 });
 
@@ -491,7 +497,7 @@ test("velocidade radical: corrida modelos gratis (inclui plano Gratis), cache co
     assert.ok(agent.includes(trecho), trecho);
   for (const trecho of ["/api/voice/warm", "quotaPromise", "raceModels: true", "freeRace: true"])
     assert.ok(index.includes(trecho), trecho);
-  for (const trecho of ["listenContinuousSR", "interimResults=true", "warmVoice", "ctl.abort(),800", "history.slice(-4)"])
+  for (const trecho of ["listenContinuousSR", "interimResults=true", "warmVoice", "ctl.abort(),2500", "history.slice(-4)"])
     assert.ok(html.includes(trecho), trecho);
   const { proc, base } = await startServer();
   try {
