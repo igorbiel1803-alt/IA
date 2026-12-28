@@ -230,7 +230,7 @@ textarea{min-height:44px}
 </div>
 <input class="hidden" id="cameraInput" type="file" accept="image/*" capture="environment">
 <input class="hidden" id="photosInput" type="file" accept="image/*" multiple>
-<input class="hidden" id="filesInput" type="file" accept="image/*,.txt,.md,.csv,.json,text/plain,text/markdown,text/csv,application/json" multiple>
+<input class="hidden" id="filesInput" type="file" accept="image/*,.txt,.md,.csv,.json,.pdf,.docx,.log,.xml,.html,.js,.py,text/plain,application/pdf" multiple>
 <form class="composer" id="form"><button class="mic plus-btn" id="plusBtn" type="button" aria-label="Adicionar: câmera, fotos, arquivos e mais" aria-haspopup="menu" aria-expanded="false">＋</button><textarea id="input" rows="1" placeholder="Pergunte alguma coisa à IA Academy…" maxlength="12000"></textarea><button class="mic" id="micBtn" type="button" aria-label="Falar por microfone" title="Ditado por microfone">🎙</button><button class="mic call-open" id="callBtn" type="button" aria-label="Chamada de voz com a IA" title="Chamada de voz">📞</button><button class="send" id="send" type="submit" aria-label="Enviar mensagem">↑</button></form><div class="footnote" id="voiceNotice" aria-live="polite"></div><div class="footnote">A IA pode cometer erros. Confira informações importantes.</div></div>
 </section>
 </div>
@@ -797,13 +797,13 @@ function interruptCall(){
  setCallState('listening','Ouvindo você…');listenCall();
 }
 async function voiceTurn(text){
- const turn=++callTurnSeq;callBusy=true;voiceTranscript.textContent='Você: '+text;setCallState('','Pensando… toque para interromper');
+ const turn=++callTurnSeq;callBusy=true;voiceTranscript.textContent='Você: '+text;setCallState('','Pensando…');
  welcome.classList.add('hidden');add('user',text);history.push({role:'user',content:text});
  persistMessage('user',text).catch(()=>{});
  let reply='',spokenUpTo=0,speakQueue=Promise.resolve();
  const queueSentences=final=>{
   const rest=reply.slice(spokenUpTo);
-  const parts=rest.match(/[^.!?…]+[.!?…]+/g)||(rest.trim().length>24?[rest]:[]);
+  const parts=rest.match(/[^.!?…]+[.!?…]+/g)||(rest.trim().length>35?[rest]:[]);
   let consumed=0;
   for(const part of parts){consumed+=part.length;const sentence=part.trim();if(sentence)speakQueue=speakQueue.then(()=>speakReply(sentence));}
   spokenUpTo+=consumed;
@@ -898,24 +898,78 @@ function renderAttachments(){
   x.onclick=()=>{attachments.splice(i,1);renderAttachments();};chip.appendChild(x);attachBar.appendChild(chip);
  });
 }
+async function inflateBytes(bytes,format){
+ const ds=new DecompressionStream(format);
+ const out=await new Response(new Blob([bytes]).stream().pipeThrough(ds)).arrayBuffer();
+ return new Uint8Array(out);
+}
+async function extractPdfText(file){
+ const buf=new Uint8Array(await file.arrayBuffer());
+ const find=(needle,from)=>{outer:for(let i=from;i<=buf.length-needle.length;i++){for(let j=0;j<needle.length;j++)if(buf[i+j]!==needle.charCodeAt(j))continue outer;return i;}return -1;};
+ let text='',pos=0;
+ while(text.length<12000){
+  const si=find('stream',pos);if(si<0)break;
+  let start=si+6;if(buf[start]===13)start++;if(buf[start]===10)start++;
+  const ei=find('endstream',start);if(ei<0)break;
+  let end=ei;if(buf[end-1]===10)end--;if(buf[end-1]===13)end--;
+  let chunk=new TextDecoder('latin1').decode(buf.slice(start,end));
+  try{chunk=new TextDecoder('latin1').decode(await inflateBytes(buf.slice(start,end),'deflate'));}catch(e){}
+  for(const t of chunk.matchAll(/\((?:\\.|[^\\()])*\)\s*Tj/g))text+=t[0].slice(1,t[0].lastIndexOf(')')).replace(/\\([()\\])/g,'$1')+' ';
+  for(const arr of chunk.matchAll(/\[((?:\((?:\\.|[^\\()])*\)|[^\]])*)\]\s*TJ/g))
+   for(const t of arr[1].matchAll(/\((?:\\.|[^\\()])*\)/g))text+=t[0].slice(1,-1).replace(/\\([()\\])/g,'$1');
+  text+='\n';pos=ei+9;
+ }
+ return text.replace(/\s+/g,' ').trim().slice(0,12000);
+}
+async function extractDocxText(file){
+ const buf=new Uint8Array(await file.arrayBuffer());const view=new DataView(buf.buffer,buf.byteOffset,buf.byteLength);
+ for(let i=0;i<buf.length-30;i++){
+  if(view.getUint32(i,true)!==0x04034b50)continue;
+  const method=view.getUint16(i+8,true),size=view.getUint32(i+18,true),nlen=view.getUint16(i+26,true),elen=view.getUint16(i+28,true);
+  const name=new TextDecoder().decode(buf.slice(i+30,i+30+nlen));
+  const start=i+30+nlen+elen,data=buf.slice(start,start+size);
+  if(name==='word/document.xml'){
+   const xml=new TextDecoder().decode(method===8?await inflateBytes(data,'deflate-raw'):data);
+   return xml.replace(/<w:p[^>]*>/g,'\n').replace(/<[^>]+>/g,'').replace(/\s+/g,' ').trim().slice(0,12000);
+  }
+  i=start+size-1;
+ }
+ return '';
+}
 async function handleFiles(fileList){
  for(const file of [...fileList].slice(0,3-attachments.length)){
-  if(file.type.startsWith('image/')){
+  if(file.type.startsWith('image/')||/\.(jpe?g|png|webp|gif|heic|heif)$/i.test(file.name)){
    try{
-    const bmp=await createImageBitmap(file);
+    let bmp;
+    try{bmp=await createImageBitmap(file);}catch(e){
+     bmp=await new Promise((res,rej)=>{const img=new Image();img.onload=()=>res(img);img.onerror=rej;img.src=URL.createObjectURL(file);});
+     bmp.width=bmp.naturalWidth;bmp.height=bmp.naturalHeight;
+    }
     const scale=Math.min(1,1280/Math.max(bmp.width,bmp.height));
-    const cv=document.createElement('canvas');cv.width=Math.round(bmp.width*scale);cv.height=Math.round(bmp.height*scale);
+    const cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(bmp.width*scale));cv.height=Math.max(1,Math.round(bmp.height*scale));
     cv.getContext('2d').drawImage(bmp,0,0,cv.width,cv.height);
     attachments.push({name:(file.name||'imagem').replace(/\.[^.]+$/,'')+'.jpg',type:'image/jpeg',dataUrl:cv.toDataURL('image/jpeg',0.82)});
-   }catch(e){voiceFallback('Não consegui ler essa imagem neste aparelho. Tente uma foto JPG ou PNG.');}
-  }else if(/text|json|csv|markdown/.test(file.type)||/\.(txt|md|csv|json)$/i.test(file.name)){
+    voiceFallback('📷 Foto pronta. Escreva a pergunta e toque em enviar.');
+   }catch(e){voiceFallback('Não consegui ler essa foto neste aparelho. Tente JPG ou PNG.');}
+  }else if(file.type==='application/pdf'||/\.pdf$/i.test(file.name)){
+   try{const text=await extractPdfText(file);
+    if(text){attachments.push({name:file.name,type:'text/plain',text});voiceFallback('📄 PDF lido. Escreva a pergunta e toque em enviar.');}
+    else voiceFallback('Esse PDF parece ser só imagem escaneada, sem texto. Manda foto da página que eu leio.');
+   }catch(e){voiceFallback('Não consegui ler esse PDF. Tente outro arquivo ou foto da página.');}
+  }else if(/\.docx$/i.test(file.name)){
+   try{const text=await extractDocxText(file);
+    if(text){attachments.push({name:file.name,type:'text/plain',text});voiceFallback('📄 Documento lido. Escreva a pergunta e toque em enviar.');}
+    else voiceFallback('Não achei texto nesse documento.');
+   }catch(e){voiceFallback('Não consegui ler esse documento.');}
+  }else if(/text|json|csv|markdown|xml|javascript/.test(file.type)||/\.(txt|md|csv|json|log|xml|html|js|py)$/i.test(file.name)){
    const text=(await file.text()).slice(0,12000);
    attachments.push({name:file.name,type:'text/plain',text});
-  }else voiceFallback('Arquivo não suportado ainda: use imagem, .txt, .md, .csv ou .json.');
+   voiceFallback('📎 Arquivo lido. Escreva a pergunta e toque em enviar.');
+  }else voiceFallback('Ainda não leio esse tipo. Use foto, PDF, Word .docx, .txt, .md, .csv ou .json.');
  }
  renderAttachments();input.focus();
 }
-document.getElementById('cameraInput').onchange=e=>{handleFiles(e.target.files);e.target.value='';};
+document.getElementById('cameraInput').onchange=async e=>{const wasCall=callActive;await handleFiles(e.target.files);e.target.value='';if(wasCall)endCall();};
 document.getElementById('photosInput').onchange=e=>{handleFiles(e.target.files);e.target.value='';};
 document.getElementById('filesInput').onchange=e=>{handleFiles(e.target.files);e.target.value='';};
 function updateThink(){document.getElementById('thinkState').textContent=effort==='profundo'?'ligado ✓':'';}

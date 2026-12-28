@@ -463,3 +463,13 @@ test("chamada tela cheia esfera, toque falar, camera/mudo/X, interrupcao barge-i
     assert.ok(index.includes("v.voice ? Promise.resolve([])"), "voz sem esperar memoria");
   } finally { proc.kill(); }
 });
+
+test("anexos: foto visao, PDF, Word, texto, camera da chamada", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  const agent = await readFile(new URL("../server/agent.js", import.meta.url), "utf8");
+  for (const trecho of ["extractPdfText","extractDocxText","Foto pronta","PDF lido","Documento lido","Arquivo lido","wasCall","heic|heif",".pdf,.docx"])
+    assert.ok(html.includes(trecho), trecho);
+  for (const trecho of ["nemotron-3.5-super-vl:free","gemma-4-26b-a4b-it:free","gemma-4-31b-it:free","image_url"])
+    assert.ok(agent.includes(trecho), trecho);
+});

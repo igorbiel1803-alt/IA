@@ -128,7 +128,7 @@ function buildRequest({ messages, projectContext = "", tier: inputTier = "defaul
         ? { model: hasImage ? "nvidia/nemotron-3.5-super-vl:free" : voice ? "nvidia/nemotron-3.5-lightning:free" : (modelOverride || config.model),
             models: [...new Set([hasImage ? "nvidia/nemotron-3.5-super-vl:free" : voice ? "nvidia/nemotron-3.5-lightning:free" : (modelOverride || config.model),
               ...(voice ? ["liquid/lfm-3-1.7b:free", "google/gemma-4-26b-a4b-it:free"] : []),
-              ...(hasImage ? ["google/gemma-4-26b-a4b-it:free"] : []),
+              ...(hasImage ? ["google/gemma-4-26b-a4b-it:free", "google/gemma-4-31b-it:free"] : []),
               ...(tier === "ultra" || tier === "astra"
                 ? ["prime-intellect/intellect-4:free", "nvidia/nemotron-3.5-super-vl:free"]
                 : tier === "plus" ? ["nvidia/nemotron-3.5-lightning:free"]
