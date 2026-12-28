@@ -174,6 +174,9 @@ const CAPITAIS = { acre:"Rio Branco", alagoas:"Maceió", amapa:"Macapá", amazon
 const DEFINICOES = {
   fotossintese:"Fotossíntese é como a planta faz o próprio alimento usando luz do sol, água e gás carbônico, liberando oxigênio.",
   gravidade:"Gravidade é a força que atrai os corpos um para o outro; é ela que mantém a gente no chão e a Lua girando em volta da Terra.",
+  lua:"A Lua é o satélite natural da Terra: gira em volta do nosso planeta, reflete a luz do Sol e causa as marés.",
+  sol:"O Sol é a estrela no centro do Sistema Solar; sua luz e calor sustentam a vida na Terra.",
+  terra:"A Terra é o planeta onde vivemos, o terceiro a partir do Sol, coberto em grande parte por oceanos.",
   "sistema solar":"O Sistema Solar é o conjunto do Sol com os planetas que giram em volta dele: Mercúrio, Vênus, Terra, Marte, Júpiter, Saturno, Urano e Netuno.",
   atomo:"Átomo é a menor parte de um elemento químico, formado por núcleo (prótons e nêutrons) e elétrons em volta.",
   celula:"Célula é a menor unidade viva do corpo; bilhões delas formam tecidos, órgãos e o organismo inteiro.",
@@ -305,7 +308,7 @@ async function* raceStream(config, params, models) {
   const attempts = models.map(async (model, i) => {
     // Corrida escalonada: o 2o/3o modelo so entra se o anterior demorar,
     // para nao queimar o limite gratis 3x por resposta.
-    if (i > 0) await new Promise(r => setTimeout(r, i * 900));
+    if (i > 0) await new Promise(r => setTimeout(r, i * 350));
     const p = { ...params, model, stream: true }; delete p.models;
     const stream = await client.chat.completions.create(p, { signal: controllers[i].signal });
     const iterator = stream[Symbol.asyncIterator]();
@@ -338,7 +341,11 @@ async function* raceStream(config, params, models) {
   yield { done: true, model: winner.model, provider: config.provider };
 }
 
+const answerCache = new Map();
 async function* streamAgent(input) {
+  const cacheable = !input.attachments?.length && !input.projectContext && input.messages?.length === 1 && input.messages[0].role === "user";
+  const cacheKey = cacheable ? normKey(input.messages[0].content) + "|" + (input.voice ? "v" : input.effort || "") : null;
+  if (cacheKey) { const hit = answerCache.get(cacheKey); if (hit && Date.now() - hit.at < 15 * 60 * 1000) { yield { delta: hit.text, model: "cache-rapido", provider: "cache" }; yield { done: true, model: "cache-rapido", provider: "cache" }; return; } }
   const instant = instantReply(input.messages, input.voice === true);
   if (instant && !input.attachments?.length) {
     yield { delta: instant, model: "cache-rapido", provider: "cache" };
@@ -348,16 +355,19 @@ async function* streamAgent(input) {
   const { config, params, raceModels } = buildRequest(input, true);
   if (raceModels) {
     let yielded = false;
-    try { for await (const part of raceStream(config, params, raceModels)) { yielded = true; yield part; } return; }
+    let collected = "";
+    try { for await (const part of raceStream(config, params, raceModels)) { yielded = true; if (part.delta) collected += part.delta; yield part; }
+      if (cacheKey && collected) answerCache.set(cacheKey, { text: collected, at: Date.now() }); return; }
     catch (e) { if (yielded) throw e; /* reserva: um modelo só, com fallback do provedor, sem repetir o pedido inteiro na tela */ }
   }
   const stream = await getClient(config).chat.completions.create(params);
-  let model = config.model;
+  let model = config.model; let collected2 = "";
   for await (const chunk of stream) {
     if (chunk.model) model = chunk.model;
     const delta = chunk.choices?.[0]?.delta?.content;
-    if (delta) yield { delta, model, provider: config.provider };
+    if (delta) { collected2 += delta; yield { delta, model, provider: config.provider }; }
   }
+  if (cacheKey && collected2) answerCache.set(cacheKey, { text: collected2, at: Date.now() });
   yield { done: true, model, provider: config.provider };
 }
 async function runAgent(input) {

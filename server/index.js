@@ -440,9 +440,9 @@ app.post("/api/feedback", async (req,res)=>{
 // Não é busca geral paga; quando não acha, diz a verdade em vez de inventar.
 async function webSearch(query){
   // Wikipedia e DuckDuckGo em paralelo, teto curto: pesquisa nunca segura a resposta.
-  const wiki=(async()=>{const out=[];try{const r=await fetch("https://pt.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=5&srsearch="+encodeURIComponent(query),{headers:{"User-Agent":"IAAcademyAI/1.0"},signal:AbortSignal.timeout(2500)});
+  const wiki=(async()=>{const out=[];try{const r=await fetch("https://pt.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=5&srsearch="+encodeURIComponent(query),{headers:{"User-Agent":"IAAcademyAI/1.0"},signal:AbortSignal.timeout(1200)});
     const d=await r.json(); for(const it of d?.query?.search||[]) out.push({title:it.title,snippet:String(it.snippet||"").replace(/<[^>]+>/g,""),url:"https://pt.wikipedia.org/wiki/"+encodeURIComponent(it.title.replace(/ /g,"_")),source:"Wikipedia"});}catch{} return out;})();
-  const duck=(async()=>{const out=[];try{const r=await fetch("https://api.duckduckgo.com/?format=json&no_html=1&skip_disambig=1&q="+encodeURIComponent(query),{signal:AbortSignal.timeout(2500)});
+  const duck=(async()=>{const out=[];try{const r=await fetch("https://api.duckduckgo.com/?format=json&no_html=1&skip_disambig=1&q="+encodeURIComponent(query),{signal:AbortSignal.timeout(1200)});
     const d=await r.json(); if(d.AbstractText) out.push({title:d.Heading||query,snippet:d.AbstractText,url:d.AbstractURL||"",source:d.AbstractSource||"DuckDuckGo"});
     for(const t of (d.RelatedTopics||[]).slice(0,4)) if(t.Text&&t.FirstURL) out.push({title:t.Text.slice(0,90),snippet:t.Text,url:t.FirstURL,source:"DuckDuckGo"});}catch{} return out;})();
   const out=[...(await duck),...(await wiki)];
@@ -598,7 +598,7 @@ app.get("/api/health", (_req, res) => {
     paymentProvider: "mercado_pago",
     manualPix: true,
     naturalVoice: true,
-    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "pausas-naturais-rate-0.96", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true
+    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "pausas-naturais-rate-0.96", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true
   });
 });
 

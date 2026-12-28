@@ -681,7 +681,7 @@ test("texto rapido: paralelo, cache e sem retry duplicado", async () => {
   const agent = fs.readFileSync(new URL("../server/agent.js", import.meta.url), "utf8");
   const html = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
   assert.match(index, /Promise\.all\(\[consumeChatQuota\(auth\).*searchContext\(v\)/s); // cota+memoria+pesquisa em paralelo
-  assert.match(index, /AbortSignal\.timeout\(2500\)/); // pesquisa com teto curto
+  assert.match(index, /AbortSignal\.timeout\(1200\)/); // pesquisa com teto curto
   assert.match(agent, /reserva: um modelo só/); assert.match(agent, /Corrida escalonada/); // corrida falhou nao repete pedido inteiro
   assert.match(html, /warmText/); // pre-aquece ao digitar
   assert.doesNotMatch(html, /await persistMessage\('assistant',reply\)/); // salvar nao trava envio
