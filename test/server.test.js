@@ -234,3 +234,102 @@ test("Mercado Pago simulado: checkout Pix/cartão, webhook assinado libera, dupl
     assert.equal(unsigned.status, 401);
   } finally { proc.kill(); mock.close(); }
 });
+
+test("Pix manual: Assinar abre WhatsApp com plano/preço/e-mail, sem chave Pix nem Mercado Pago na tela", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { Script } = await import("node:vm");
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  new Script(html.split("<script>\n")[1].split("</script>")[0]);
+  assert.match(html, /wa\.me\/5534992449540\?text=/);
+  assert.match(html, /Quero assinar o plano/);
+  assert.match(html, /Meu e-mail é/);
+  assert.match(html, /Me passa a chave Pix/);
+  assert.match(html, /Academy Plus',price:'R\$ 39,90'/);
+  assert.match(html, /Academy Pro',price:'R\$ 79,90'/);
+  assert.match(html, /Academy Ultra',price:'R\$ 129,90'/);
+  assert.match(html, /Para assinar, primeiro entre na sua conta/);
+  assert.doesNotMatch(html, /payMethod/);
+  assert.match(html, /id="adminActivate"/); assert.match(html, /id="adminUsers"/);
+  assert.match(html, /\/api\/admin\/activate/); assert.match(html, /\/api\/admin\/users/);
+});
+
+test("admin Pix manual: só ADMIN_EMAILS libera plano por e-mail e lista usuários", async () => {
+  const http = await import("node:http");
+  const patches = []; const subs = [];
+  const clientId = "00000000-0000-4000-8000-000000000002";
+  const mock = http.createServer((req, res) => {
+    let raw = ""; req.on("data", c => raw += c); req.on("end", () => {
+      res.setHeader("Content-Type", "application/json");
+      const body = raw ? JSON.parse(raw) : {};
+      if (req.url === "/auth/v1/user") {
+        const admin = (req.headers.authorization || "").includes("admin-token");
+        return res.end(JSON.stringify({ id: "00000000-0000-4000-8000-000000000009",
+          email: admin ? "dono@exemplo.com" : "cliente@exemplo.com" }));
+      }
+      if (req.url.startsWith("/auth/v1/admin/users"))
+        return res.end(JSON.stringify({ users: [{ id: clientId, email: "cliente@exemplo.com" }] }));
+      if (req.url.startsWith("/rest/v1/profiles")) {
+        if (req.method === "PATCH") { patches.push(body); return res.end(JSON.stringify([{ id: clientId, ...body }])); }
+        return res.end(JSON.stringify([{ id: clientId, plan_id: patches.at(-1)?.plan_id || "free" }]));
+      }
+      if (req.url.startsWith("/rest/v1/subscriptions")) {
+        if (req.method === "GET") return res.end("[]");
+        subs.push(body); return res.end("[]");
+      }
+      res.end("[]");
+    });
+  });
+  await new Promise(r => mock.listen(0, "127.0.0.1", r));
+  const mockBase = `http://127.0.0.1:${mock.address().port}`;
+  const { proc, base } = await startServer({
+    SUPABASE_URL: mockBase, ADMIN_EMAILS: "dono@exemplo.com",
+    SUPABASE_SERVICE_ROLE_KEY: "service-teste"
+  });
+  const admin = { "Content-Type": "application/json", Authorization: "Bearer admin-token" };
+  const client = { "Content-Type": "application/json", Authorization: "Bearer client-token" };
+  try {
+    const health = await (await fetch(base + "/api/health")).json();
+    assert.equal(health.paymentsEnabled, false); assert.equal(health.manualPix, true);
+    assert.equal((await fetch(base + "/api/admin/activate", { method: "POST", headers: client,
+      body: JSON.stringify({ email: "cliente@exemplo.com", planId: "ultra" }) })).status, 403);
+    assert.equal((await fetch(base + "/api/admin/users", { headers: client })).status, 403);
+    const bad = await fetch(base + "/api/admin/activate", { method: "POST", headers: admin,
+      body: JSON.stringify({ email: "ninguem@exemplo.com", planId: "pro" }) });
+    assert.equal(bad.status, 404);
+    const ok = await fetch(base + "/api/admin/activate", { method: "POST", headers: admin,
+      body: JSON.stringify({ email: "Cliente@Exemplo.com", planId: "pro" }) });
+    assert.equal(ok.status, 200);
+    const data = await ok.json();
+    assert.equal(data.plan, "pro"); assert.match(data.message, /liberado/);
+    assert.deepEqual(patches.map(p => p.plan_id), ["pro"]);
+    assert.equal(subs[0].provider, "manual_pix"); assert.equal(subs[0].status, "active");
+    const users = await (await fetch(base + "/api/admin/users", { headers: admin })).json();
+    assert.equal(users.users[0].email, "cliente@exemplo.com");
+    assert.equal(users.users[0].plan, "pro");
+    const free = await fetch(base + "/api/admin/activate", { method: "POST", headers: admin,
+      body: JSON.stringify({ email: "cliente@exemplo.com", planId: "free" }) });
+    assert.equal(free.status, 200);
+    assert.deepEqual(patches.map(p => p.plan_id), ["pro", "free"]);
+  } finally { proc.kill(); mock.close(); }
+});
+
+test("admin sem service role: erro claro, nenhum plano alterado", async () => {
+  const http = await import("node:http");
+  const mock = http.createServer((req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    if (req.url === "/auth/v1/user")
+      return res.end(JSON.stringify({ id: "00000000-0000-4000-8000-000000000009", email: "dono@exemplo.com" }));
+    res.end("[]");
+  });
+  await new Promise(r => mock.listen(0, "127.0.0.1", r));
+  const { proc, base } = await startServer({
+    SUPABASE_URL: `http://127.0.0.1:${mock.address().port}`, ADMIN_EMAILS: "dono@exemplo.com"
+  });
+  try {
+    const r = await fetch(base + "/api/admin/activate", { method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer admin-token" },
+      body: JSON.stringify({ email: "cliente@exemplo.com", planId: "plus" }) });
+    assert.equal(r.status, 503);
+    assert.match((await r.json()).error, /SUPABASE_SERVICE_ROLE_KEY no Render/);
+  } finally { proc.kill(); mock.close(); }
+});

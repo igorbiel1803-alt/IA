@@ -75,7 +75,10 @@ A autenticação depende das configurações de e-mail e URLs permitidas no Supa
 
 O servidor escolhe o modelo a partir do plano lido do perfil autenticado no banco. Nunca confia em um campo `plan` enviado pelo navegador.
 
-## Mercado Pago (ativação pelo responsável adulto)
+## Pix manual (ativo)
+Botão **Assinar** (logado) abre o WhatsApp `wa.me/5534992449540` com plano, preço e e-mail da conta pedindo a chave Pix — nenhuma chave Pix fica no site. Depois que o Pix cair, o admin (e-mail em `ADMIN_EMAILS`) libera em **Painel administrativo**: lista de usuários com botões Plus/Pro/Ultra/Grátis em 1 clique, ou e-mail + plano + **Liberar plano agora** (`GET /api/admin/users`, `POST /api/admin/activate`, 30 dias, registro `manual_pix`). Exige `SUPABASE_SERVICE_ROLE_KEY` só no Render Environment; sem ela o painel mostra erro claro e não altera nada.
+
+## Mercado Pago (desligado; ativação pelo responsável adulto)
 
 Integração pronta e desligada por padrão: cartão vira assinatura mensal recorrente
 (preapproval), Pix libera 1 mês pré-pago via Checkout Pro (renovação manual).

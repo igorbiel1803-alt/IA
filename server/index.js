@@ -270,9 +270,115 @@ app.get("/api/admin/overview", async (req, res) => {
     astraConfigured: Boolean(process.env.ASTRA_MODEL && aiConfig("astra").configured),
     paymentsEnabled: paymentConfig().enabled,
     paymentProvider: "mercado_pago",
+    manualPix: true,
+    serviceRoleConfigured: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
     plans: PLAN_CATALOG,
     models: MODEL_CATALOG.map(({ id, label, description, minPlan }) => ({ id, label, description, minPlan }))
   });
+});
+
+
+// Pix manual: cliente pede a chave no WhatsApp, paga, e o admin libera aqui.
+// Só ADMIN_EMAILS; a chave privilegiada fica só no servidor (Render).
+async function requireAdmin(req, res) {
+  const auth = await authenticateRequest(req);
+  if (!auth) { res.status(401).json({ error: "Entre na sua conta." }); return null; }
+  if (!isAdmin(auth)) { res.status(403).json({ error: "Acesso administrativo não autorizado." }); return null; }
+  return auth;
+}
+function serviceKeyMissing(res) {
+  if (process.env.SUPABASE_SERVICE_ROLE_KEY) return false;
+  res.status(503).json({ error: "Falta SUPABASE_SERVICE_ROLE_KEY no Render (Environment). Cole a chave service_role do Supabase lá e faça Save, rebuild, and deploy. Nenhum plano foi alterado." });
+  return true;
+}
+async function listAuthUsers() {
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const users = [];
+  for (let page = 1; page <= 10; page++) {
+    const r = await fetch(`${SUPABASE_URL}/auth/v1/admin/users?page=${page}&per_page=1000`, {
+      headers: { apikey: key, Authorization: `Bearer ${key}` } });
+    if (!r.ok) throw new Error(`Supabase recusou listar usuários (${r.status}). Confira a SUPABASE_SERVICE_ROLE_KEY no Render.`);
+    const data = await r.json();
+    const batch = Array.isArray(data?.users) ? data.users : [];
+    users.push(...batch);
+    if (batch.length < 1000) break;
+  }
+  return users;
+}
+app.get("/api/admin/users", async (req, res) => {
+  if (!(await requireAdmin(req, res))) return;
+  if (serviceKeyMissing(res)) return;
+  try {
+    const [users, profiles] = await Promise.all([
+      listAuthUsers(),
+      supabaseServiceRequest("profiles?select=*&limit=1000").catch(() => [])
+    ]);
+    const planById = new Map();
+    for (const row of Array.isArray(profiles) ? profiles : [])
+      planById.set(row.id || row.user_id, row.plan_id || "free");
+    res.json({ users: users.map(u => ({
+      id: u.id, email: u.email || "", plan: planById.get(u.id) || "free",
+      createdAt: u.created_at || null })) });
+  } catch (error) { res.status(503).json({ error: error.message }); }
+});
+app.post("/api/admin/activate", async (req, res) => {
+  if (!(await requireAdmin(req, res))) return;
+  const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+  const plan = PLAN_CATALOG.find(p => p.id === req.body?.planId);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254)
+    return res.status(400).json({ error: "Informe o e-mail da conta do cliente." });
+  if (!plan) return res.status(400).json({ error: "Plano inválido. Use Grátis, Plus, Pro ou Ultra." });
+  if (serviceKeyMissing(res)) return;
+  try {
+    const user = (await listAuthUsers()).find(u => (u.email || "").toLowerCase() === email);
+    if (!user) return res.status(404).json({ error: "Nenhuma conta com esse e-mail. Peça para a pessoa criar a conta no site primeiro." });
+    const now = new Date();
+    const periodEnd = plan.id === "free" ? null
+      : new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    // profiles pode usar id ou user_id conforme o schema; tenta os dois e confere retorno.
+    let updated = null;
+    for (const col of ["id", "user_id"]) {
+      try {
+        const rows = await supabaseServiceRequest(
+          `profiles?${col}=eq.${encodeURIComponent(user.id)}&select=*`, {
+          method: "PATCH", headers: { Prefer: "return=representation" },
+          body: JSON.stringify({ plan_id: plan.id, updated_at: now.toISOString() }) });
+        if (Array.isArray(rows) && rows.length) { updated = rows[0]; break; }
+      } catch { /* tenta a outra coluna / insert abaixo */ }
+    }
+    if (!updated) {
+      for (const body of [{ id: user.id, plan_id: plan.id }, { user_id: user.id, plan_id: plan.id }]) {
+        try {
+          const rows = await supabaseServiceRequest("profiles?select=*", {
+            method: "POST", headers: { Prefer: "return=representation" },
+            body: JSON.stringify(body) });
+          if (Array.isArray(rows) && rows.length) { updated = rows[0]; break; }
+        } catch { /* tenta o outro formato */ }
+      }
+    }
+    if (!updated) throw new Error("Não foi possível atualizar o plano no banco. Nenhuma liberação foi feita.");
+    // Registro da assinatura manual (não bloqueia a liberação se a tabela faltar).
+    try {
+      const existing = await supabaseServiceRequest(
+        `subscriptions?select=id&user_id=eq.${encodeURIComponent(user.id)}&provider=eq.manual_pix&order=updated_at.desc&limit=1`);
+      const sub = { user_id: user.id, plan_id: plan.id,
+        status: plan.id === "free" ? "canceled" : "active", provider: "manual_pix",
+        provider_subscription_id: null, current_period_end: periodEnd,
+        canceled_at: plan.id === "free" ? now.toISOString() : null,
+        updated_at: now.toISOString() };
+      if (Array.isArray(existing) && existing[0]?.id)
+        await supabaseServiceRequest(`subscriptions?id=eq.${encodeURIComponent(existing[0].id)}`, {
+          method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify(sub) });
+      else
+        await supabaseServiceRequest("subscriptions", {
+          method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(sub) });
+    } catch { /* profiles já liberou; registro é complementar */ }
+    res.json({ ok: true, email, plan: plan.id, planName: plan.display_name,
+      currentPeriodEnd: periodEnd,
+      message: plan.id === "free"
+        ? `${email} voltou para o plano Gratuito.`
+        : `${plan.display_name} liberado para ${email} por 30 dias (Pix manual).` });
+  } catch (error) { res.status(503).json({ error: error.message }); }
 });
 
 // Mercado Pago preparado e DESLIGADO até o responsável adulto cadastrar as
@@ -417,7 +523,8 @@ app.get("/api/health", (_req, res) => {
     astraProvider: astra.configured ? astra.provider : null,
     astraModel: astra.configured ? astra.model : null,
     paymentsEnabled: paymentConfig().enabled,
-    paymentProvider: "mercado_pago"
+    paymentProvider: "mercado_pago",
+    manualPix: true
   });
 });
 
