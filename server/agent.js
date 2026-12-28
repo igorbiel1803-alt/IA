@@ -303,6 +303,9 @@ async function* raceStream(config, params, models) {
   const client = getClient(config);
   const controllers = models.map(() => new AbortController());
   const attempts = models.map(async (model, i) => {
+    // Corrida escalonada: o 2o/3o modelo so entra se o anterior demorar,
+    // para nao queimar o limite gratis 3x por resposta.
+    if (i > 0) await new Promise(r => setTimeout(r, i * 900));
     const p = { ...params, model, stream: true }; delete p.models;
     const stream = await client.chat.completions.create(p, { signal: controllers[i].signal });
     const iterator = stream[Symbol.asyncIterator]();
