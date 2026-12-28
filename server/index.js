@@ -52,7 +52,7 @@ app.use((req, res, next) => cors({
 
 // Webhook precisa do corpo bruto para validar a assinatura HMAC do provedor.
 app.use("/api/payments/webhook", express.raw({ type: "*/*", limit: "1mb" }));
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({ limit: "4mb" }));
 
 // Supabase public project settings. Publishable keys are designed for browser use;
 // privileged service-role keys are never embedded here.
@@ -540,11 +540,20 @@ function validateChat(body) {
     return { status: 400, error: "Contexto do projeto inválido." };
   const model = selectedModel(modelId);
   if (!model) return { status: 400, error: "Modelo inválido." };
-  return { messages: messages.slice(-12), projectContext, model, effort: ["rapido","equilibrado","profundo"].includes(effort) ? effort : "equilibrado" };
+  const rawAttachments = Array.isArray(body?.attachments) ? body.attachments : [];
+  if (rawAttachments.length > 3) return { status: 400, error: "Envie no máximo 3 imagens." };
+  const attachments = [];
+  for (const a of rawAttachments) {
+    if (!a || typeof a.dataUrl !== "string" || !/^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(a.dataUrl) || a.dataUrl.length > 3400000)
+      return { status: 400, error: "Imagem inválida ou muito grande (máx. 2,5 MB)." };
+    attachments.push({ name: String(a.name || "imagem").slice(0, 120), dataUrl: a.dataUrl });
+  }
+  return { messages: messages.slice(-12), projectContext, attachments, model, effort: ["rapido","equilibrado","profundo"].includes(effort) ? effort : "equilibrado" };
 }
 function aiError(error) {
   console.error("AI request failed:", error?.code || error?.status || error?.message || "unknown");
   const label = aiConfig().providerLabel || "provedor de IA";
+  if (error?.code === "IMAGE_NOT_SUPPORTED") return { status: 503, error: "O modelo/provedor atual não lê imagens. Tente de novo: a leitura de imagem usa a rota grátis de visão quando disponível." };
   if (error?.code === "AI_NOT_CONFIGURED") return { status: 503, error: "O núcleo de IA ainda não foi configurado no servidor." };
   if (error?.code === "ASTRA_NOT_CONFIGURED") return { status: 503, error: "O Academy Astra ainda não foi configurado no servidor." };
   if (error?.status === 401 || error?.status === 403) return { status: 502, error: `A chave do provedor (${label}) foi recusada. Verifique a variável de ambiente no Render.` };

@@ -333,3 +333,34 @@ test("admin sem service role: erro claro, nenhum plano alterado", async () => {
     assert.match((await r.json()).error, /SUPABASE_SERVICE_ROLE_KEY no Render/);
   } finally { proc.kill(); mock.close(); }
 });
+
+test("design Igor: escuro branco/preto, logo grande, sem sugestões, microfone e chamada de voz pt-BR", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { Script } = await import("node:vm");
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  new Script(html.split("<script>\n")[1].split("</script>")[0]);
+  assert.match(html, /class="hero-logo"/); assert.match(html, /id="micBtn"/); assert.match(html, /id="callBtn"/);
+  assert.match(html, /id="voiceCall"/); assert.match(html, /id="voiceMute"/); assert.match(html, /id="voiceEnd"/);
+  assert.match(html, /SpeechRecognition/); assert.match(html, /speechSynthesis/); assert.match(html, /lang='pt-BR'/);
+  assert.match(html, /não suporta chamada de voz/);
+  assert.doesNotMatch(html, /prompt-card|data-prompt="Ajude|Criar roteiro de vídeo/);
+  assert.doesNotMatch(html, /#9b7cff|#6b8cff|#4da3ff/i);
+  assert.match(html, /id="openPlansTop"/); assert.match(html, /wa\.me\/5534992449540/);
+});
+
+test("menu +: câmera/fotos/arquivos, criar imagem/vídeo honesto, plugins e pensar mais", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { Script } = await import("node:vm");
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  new Script(html.split("<script>\n")[1].split("</script>")[0]);
+  for (const id of ["plusBtn","plusMenu","cameraInput","photosInput","filesInput","attachBar"])
+    assert.ok(html.includes(`id="${id}"`), id);
+  for (const label of ["Câmera","Fotos","Arquivos","Criar imagem","Criar vídeo","Plugins","Pensar mais","Ver planos"])
+    assert.ok(html.includes(label), label);
+  assert.match(html, /capture="environment"/);
+  assert.match(html, /image\.pollinations\.ai\/prompt\//);
+  assert.match(html, /Vídeo grátis ainda não está ligado/);
+  assert.match(html, /Pensar mais ligado/); assert.ok(html.includes("'profundo'"));
+  const agent = await readFile(new URL("../server/agent.js", import.meta.url), "utf8");
+  assert.match(agent, /image_url/); assert.match(agent, /nemotron-3\.5-super-vl:free/);
+});
