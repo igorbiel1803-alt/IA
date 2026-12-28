@@ -268,6 +268,34 @@ app.delete("/api/memories/:id", async (req, res) => {
 });
 
 
+
+// Privacidade LGPD: exportar e excluir os proprios dados (token do usuario, RLS).
+app.get("/api/privacy/export", async (req, res) => {
+  try {
+    const auth = await authenticateRequest(req);
+    if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
+    const [conversations, messages, memories, projects] = await Promise.all([
+      supabaseUserRequest(auth, "conversations?select=id,title,created_at,updated_at,archived_at&order=created_at.asc&limit=500"),
+      supabaseUserRequest(auth, "messages?select=id,conversation_id,role,content,created_at&order=created_at.asc&limit=5000"),
+      supabaseUserRequest(auth, "user_memories?select=id,content,created_at&order=created_at.asc&limit=500"),
+      supabaseUserRequest(auth, "projects?select=id,name,description,status,created_at,updated_at&order=created_at.asc&limit=500")
+    ]);
+    res.json({ exportedAt: new Date().toISOString(), email: auth.user.email || null, conversations, messages, memories, projects });
+  } catch (error) { res.status(503).json({ error: error.message }); }
+});
+app.delete("/api/privacy/data", async (req, res) => {
+  try {
+    const auth = await authenticateRequest(req);
+    if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
+    const uid = encodeURIComponent(auth.user.id);
+    await supabaseUserRequest(auth, `messages?user_id=eq.${uid}`, { method: "DELETE" });
+    await supabaseUserRequest(auth, `conversations?user_id=eq.${uid}`, { method: "DELETE" });
+    await supabaseUserRequest(auth, `user_memories?user_id=eq.${uid}`, { method: "DELETE" });
+    await supabaseUserRequest(auth, `projects?user_id=eq.${uid}`, { method: "DELETE" });
+    res.json({ success: true, note: "Dados excluidos. Conta de login permanece (exclusao da conta exige service role)." });
+  } catch (error) { res.status(503).json({ error: error.message }); }
+});
+
 app.get("/api/models", (_req, res) => {
   res.set("Cache-Control", "public, max-age=300");
   res.json({ models: MODEL_CATALOG.map(({ id, label, description, minPlan }) => ({ id, label, description, minPlan })) });
@@ -571,7 +599,7 @@ app.get("/api/health", (_req, res) => {
     paymentProvider: "mercado_pago",
     manualPix: true,
     naturalVoice: true,
-    voiceProvider: "edge-tts+fish-free", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:liquid+nemotron-lightning+openrouter-free", voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true
+    voiceProvider: "edge-tts+fish-free", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:liquid+nemotron-lightning+openrouter-free", voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true
   });
 });
 

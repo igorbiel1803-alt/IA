@@ -547,6 +547,7 @@ test("projeto oficial: agentes, idiomas, pesquisa, feedback, xlsx/pptx, acoes ch
     assert.ok(index.includes(t), t);
   for (const t of ["AGENTS","PERSONALITIES","LANGS","agente programador"])
     assert.ok(agent.includes(t), t);
+  for (const trecho of ["renderMarkdown","md-table","academy-favorites","Exportar meus dados","Privacidade (LGPD)","Excluir meus dados","Editar: ","Criar variação","voiceSelect"]) assert.ok(html.includes(trecho), trecho);
   assert.match(html, /R\$ 29,90/); assert.match(html, /R\$ 59,90/); assert.match(html, /R\$ 99,90/);
   const { proc, base } = await startServer();
   try {

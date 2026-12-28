@@ -169,7 +169,7 @@ html,body{overflow-x:hidden}img,video{max-width:100%}
 .footnote{font-size:12.5px}
 .mic,.send{width:44px;height:44px;flex:0 0 44px}
 textarea{min-height:44px}
-.msg video.gen{display:block;width:100%;border-radius:12px;margin-top:8px;background:#000}
+.md-p{margin:0 0 8px}.md-h{margin:12px 0 6px}.md-list{margin:6px 0 10px;padding-left:22px}.msg pre{background:#0d0d0d;border:1px solid #333;border-radius:10px;padding:12px;overflow-x:auto}.msg code{background:#262626;border-radius:5px;padding:1px 5px}.msg pre code{background:none;padding:0}.md-table-wrap{overflow-x:auto;margin:8px 0}.md-table{border-collapse:collapse;width:100%}.md-table th,.md-table td{border:1px solid #3a3a3a;padding:7px 9px;text-align:left}.md-table th{background:#262626}.msg a{color:#fff;text-decoration:underline}.fav-title{font-size:12px;color:var(--muted);margin:10px 0 4px}.msg video.gen{display:block;width:100%;border-radius:12px;margin-top:8px;background:#000}
 @media(max-width:1100px){.plan-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){
  .plan-grid{grid-template-columns:1fr}.topbar{padding:0 10px;gap:8px}
@@ -218,6 +218,7 @@ textarea{min-height:44px}
     <button class="nav-item" type="button" id="navProjects"><span class="nav-icon"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg></span> Meus projetos</button>
     <button class="nav-item hidden" type="button" id="navAdmin"><span class="nav-icon"><svg class="ic" aria-hidden="true"><use href="#i-settings"/></svg></span> Painel administrativo</button>
   </div>
+  <div><div class="nav-label">Favoritas</div><div id="favList"></div></div>
   <div><div class="nav-label">Conversas recentes</div><input class="side-search" id="historySearch" type="search" placeholder="Buscar no histórico" aria-label="Buscar no histórico"><div id="recentList"></div></div>
   <div><div class="nav-label">Agente e estilo</div>
    <select class="side-select" id="agentSelect" aria-label="Agente especializado"><option value="geral">Assistente geral</option><option value="pesquisador">Agente pesquisador</option><option value="programador">Agente programador</option><option value="matematico">Agente matemático</option><option value="analista">Agente analista</option><option value="escritor">Agente escritor</option><option value="criativo">Agente criativo</option><option value="documentos">Agente de documentos</option><option value="dados">Agente de dados</option><option value="planejamento">Agente de planejamento</option><option value="suporte">Agente de suporte</option></select>
@@ -227,6 +228,9 @@ textarea{min-height:44px}
    <label class="toggle-row">Usar minha memória <input type="checkbox" id="memoryToggle" checked></label>
    <label class="toggle-row">Notificações no site <input type="checkbox" id="notifyToggle"></label>
    <button class="nav-item" type="button" id="shareChat">Compartilhar conversa</button>
+   <button class="nav-item" type="button" id="exportData">Exportar meus dados</button>
+   <button class="nav-item" type="button" id="privacyBtn">Privacidade (LGPD)</button>
+   <button class="nav-item" type="button" id="deleteData">Excluir meus dados</button>
   </div>
   <div class="side-bottom"><button class="plan-open" id="openPlans" type="button"><span class="nav-icon"><svg class="ic" aria-hidden="true"><use href="#i-gem"/></svg></span><span>Planos e recursos avançados</span></button></div>
 </aside>
@@ -334,7 +338,11 @@ const authIntro=document.getElementById('authIntro');
 const authSubmit=document.getElementById('authSubmit');
 const authSwitch=document.getElementById('authSwitch');
 const authClient=window.supabase?window.supabase.createClient('https://oamnwgvitxsessndtsox.supabase.co','sb_publishable__uSvyBrndpjQ5C_1dvQKgw_Q-aG5ZX_'):null;
-async function loadRecentConversations(){
+function renderFavorites(){const el=document.getElementById('favList');if(!el)return;el.innerHTML='';
+ const favs=JSON.parse(localStorage.getItem('academy-favorites')||'[]');
+ if(!favs.length){el.innerHTML='<div class="plan-desc">Nenhuma favorita ainda.</div>';return;}
+ favs.forEach(f=>{const b=document.createElement('button');b.type='button';b.className='nav-item';b.textContent=f.title;b.onclick=()=>loadConversation(f.id);el.appendChild(b);});}
+async function loadRecentConversations(){renderFavorites();
  const list=document.getElementById('recentList');if(!list||!authSession){if(list)list.innerHTML='';return;}
  const {data,error}=await authClient.from('conversations').select('id,title').is('archived_at',null).order('updated_at',{ascending:false}).limit(12);
  if(error){list.innerHTML='<div class="plan-desc">Histórico indisponível no momento.</div>';return;}
@@ -349,7 +357,13 @@ async function loadRecentConversations(){
   ren.onclick=async()=>{const title=prompt('Novo nome da conversa:',item.title||'');if(!title)return;const{error}=await authClient.from('conversations').update({title:title.slice(0,80)}).eq('id',item.id);toast(error?'Não consegui renomear.':'Conversa renomeada.');loadRecentConversations();};
   const del=document.createElement('button');del.type='button';del.className='nav-item';del.style.width='auto';del.textContent='Excluir';del.setAttribute('aria-label','Excluir conversa');
   del.onclick=async()=>{if(!confirm('Excluir esta conversa?'))return;const{error}=await authClient.from('conversations').update({archived_at:new Date().toISOString()}).eq('id',item.id);toast(error?'Não consegui excluir.':'Conversa excluída.');if(currentConversationId===item.id)newChat();loadRecentConversations();};
-  row.append(button,ren,del);list.appendChild(row);
+  const fav=document.createElement('button');fav.type='button';fav.className='nav-item';fav.style.width='auto';
+  const isFav=()=>JSON.parse(localStorage.getItem('academy-favorites')||'[]').some(f=>f.id===item.id);
+  fav.textContent=isFav()?'Favorita':'Favoritar';fav.setAttribute('aria-label','Favoritar conversa');
+  fav.onclick=()=>{let favs=JSON.parse(localStorage.getItem('academy-favorites')||'[]');
+   favs=isFav()?favs.filter(f=>f.id!==item.id):[...favs,{id:item.id,title:item.title||'Nova conversa'}];
+   localStorage.setItem('academy-favorites',JSON.stringify(favs));renderFavorites();loadRecentConversations();};
+  row.append(button,fav,ren,del);list.appendChild(row);
  });
 }
 async function loadConversation(id){
@@ -462,17 +476,45 @@ async function authHeaders(){if(authSession?.access_token&&(!authSession.expires
 document.getElementById('logout').onclick=async()=>{try{await authClient?.auth.signOut();}catch(e){}authSession=null;userPlan='free';document.getElementById('navAdmin').classList.add('hidden');endCall();renderAuth();};
 function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.remove('hidden');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.add('hidden'),3200);
  if(document.getElementById('notifyToggle')?.checked&&window.Notification&&Notification.permission==='granted'&&document.hidden)new Notification('IA Academy AI',{body:msg});}
-function add(role,text){const d=document.createElement('div');d.className='msg '+role;const body=document.createElement('div');body.className='msg-body';body.textContent=text;d.appendChild(body);
+/* Markdown seguro: escapa HTML, depois titulos, listas, tabelas, codigo, links */
+function renderMarkdown(text){
+ const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+ const inline=s=>esc(s)
+  .replace(/`([^`]+)`/g,'<code>$1</code>')
+  .replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>')
+  .replace(/(^|[^*])\*([^*\n]+)\*/g,'$1<em>$2</em>')
+  .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>');
+ const lines=String(text||'').split('\n');let html='',inCode=false,codeBuf='',listType=null;
+ const closeList=()=>{if(listType){html+='</'+listType+'>';listType=null;}};
+ for(let i=0;i<lines.length;i++){
+  const line=lines[i];
+  if(line.trim().startsWith('```')){if(inCode){html+='<pre><code>'+esc(codeBuf)+'</code></pre>';codeBuf='';inCode=false;}else{closeList();inCode=true;}continue;}
+  if(inCode){codeBuf+=line+'\n';continue;}
+  if(/^\s*\|.*\|\s*$/.test(line)&&/^\s*\|[\s:|-]+\|\s*$/.test(lines[i+1]||'')){
+   closeList();const cells=r=>r.trim().replace(/^\||\|$/g,'').split('|').map(c=>inline(c.trim()));
+   html+='<div class="md-table-wrap"><table class="md-table"><thead><tr>'+cells(line).map(c=>'<th>'+c+'</th>').join('')+'</tr></thead><tbody>';i+=2;
+   while(i<lines.length&&/^\s*\|.*\|\s*$/.test(lines[i])){html+='<tr>'+cells(lines[i]).map(c=>'<td>'+c+'</td>').join('')+'</tr>';i++;}
+   i--;html+='</tbody></table></div>';continue;}
+  const h=line.match(/^(#{1,3})\s+(.*)/);if(h){closeList();html+='<h'+(h[1].length+2)+' class="md-h">'+inline(h[2])+'</h'+(h[1].length+2)+'>';continue;}
+  const ul=line.match(/^\s*[-•]\s+(.*)/),ol=line.match(/^\s*\d+[.)]\s+(.*)/);
+  if(ul||ol){const t=ul?'ul':'ol';if(listType!==t){closeList();html+='<'+t+' class="md-list">';listType=t;}html+='<li>'+inline((ul||ol)[1])+'</li>';continue;}
+  closeList();
+  if(line.trim())html+='<p class="md-p">'+inline(line)+'</p>';
+ }
+ closeList();if(inCode)html+='<pre><code>'+esc(codeBuf)+'</code></pre>';
+ return html||esc(String(text||''));
+}
+function add(role,text){const d=document.createElement('div');d.className='msg '+role;const body=document.createElement('div');body.className='msg-body';let rawText=String(text||'');const paint=()=>{if(role==='assistant')body.innerHTML=renderMarkdown(rawText);else body.textContent=rawText;};paint();d.appendChild(body);
  if(role==='assistant'||role==='user'){const bar=document.createElement('div');bar.className='msg-actions';
   const mk=(label,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;bar.appendChild(b);return b;};
-  mk('Copiar',async()=>{try{await navigator.clipboard.writeText(body.textContent);toast('Copiado.');}catch(e){toast('Não consegui copiar neste aparelho.');}});
-  if(role==='user')mk('Editar',()=>{input.value=body.textContent;input.focus();toast('Edite e envie de novo.');});
+  mk('Copiar',async()=>{try{await navigator.clipboard.writeText(rawText);toast('Copiado.');}catch(e){toast('Não consegui copiar neste aparelho.');}});
+  if(role==='user')mk('Editar',()=>{input.value=rawText;input.focus();toast('Edite e envie de novo.');});
   if(role==='assistant'){mk('Regenerar',()=>{const last=[...history].reverse().find(m=>m.role==='user');if(last){input.value=last.content.replace(/\[Arquivo [^\]]+\][\s\S]*/,'').trim();form.requestSubmit();}});
    mk('Boa resposta',()=>sendFeedback('up'));mk('Resposta ruim',()=>sendFeedback('down'));}
   d.appendChild(bar);}
  chat.appendChild(d);chat.scrollTop=chat.scrollHeight;
  const origSet=Object.getOwnPropertyDescriptor(Node.prototype,'textContent');
- Object.defineProperty(d,'textContent',{get(){return body.textContent;},set(v){body.textContent=v;}});
+ Object.defineProperty(d,'textContent',{get(){return rawText;},set(v){rawText=String(v||'');paint();}});
  return d;}
 async function sendFeedback(rating){try{const r=await fetch('/api/feedback',{method:'POST',headers:await authHeaders(),body:JSON.stringify({rating})});toast(r.ok?'Obrigado pela avaliação.':'Entre na conta para avaliar.');}catch(e){toast('Não consegui enviar a avaliação.');}}
 function showPlans(){welcome.classList.add('hidden');cards.classList.add('hidden');chat.classList.add('hidden');projectsView.classList.add('hidden');memoryView.classList.add('hidden');plansView.classList.remove('hidden');document.querySelector('.composer-wrap').classList.add('hidden');sidebar.classList.remove('open');}
@@ -1128,6 +1170,11 @@ function runPendingAction(text){
   const img=document.createElement('img');img.className='gen';img.alt=text;img.loading='lazy';
   img.onload=()=>{box.textContent='Sua imagem está pronta:';box.appendChild(img);
    const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';a.textContent='Abrir / baixar imagem';box.appendChild(document.createElement('br'));box.appendChild(a);
+   const edits=[['Preto e branco','grayscale(1)'],['Mais brilho','brightness(1.25) contrast(1.05)'],['Mais cor','saturate(1.6)'],['Original','none']];
+   edits.forEach(([label,filter])=>{const b=document.createElement('button');b.type='button';b.textContent='Editar: '+label;b.style.margin='8px 6px 0 0';
+    b.onclick=()=>{img.style.filter=filter;toast('Filtro aplicado. Toque em Abrir / baixar para salvar a original.');};box.appendChild(b);});
+   const variation=document.createElement('button');variation.type='button';variation.textContent='Criar variação';variation.style.margin='8px 6px 0 0';
+   variation.onclick=()=>{pendingAction='image';runPendingAction(text+', variation, different angle');};box.appendChild(variation);
    history.push({role:'assistant',content:'Imagem criada: '+text});persistMessage('assistant','Imagem criada: '+text).catch(()=>{});};
   img.onerror=()=>{box.className='msg error';box.textContent='O serviço grátis de imagem não respondeu agora. Tente de novo em alguns minutos.';};
   img.src=url;
@@ -1207,6 +1254,20 @@ for(const id of ['webSearchToggle','memoryToggle','notifyToggle']){const el=docu
  el.onchange=async()=>{localStorage.setItem('academy-'+id,el.checked?'1':'0');
   if(id==='notifyToggle'&&el.checked&&window.Notification&&Notification.permission==='default')await Notification.requestPermission();
   toast(el.checked?'Ligado.':'Desligado.');};}
+document.getElementById('exportData')?.addEventListener('click',async()=>{
+ try{const r=await fetch('/api/privacy/export',{headers:await authHeaders()});const d=await r.json();if(!r.ok)throw new Error(d.error||'Falha ao exportar.');
+  const blob=new Blob([JSON.stringify(d,null,2)],{type:'application/json'});const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download='ia-academy-meus-dados.json';a.click();toast('Dados exportados.');}
+ catch(e){toast(e.message);}});
+document.getElementById('privacyBtn')?.addEventListener('click',()=>{
+ welcome.classList.add('hidden');add('assistant','Privacidade (LGPD): suas conversas, memórias e projetos ficam na sua conta no Supabase e só você acessa (isolamento por conta). A IA usa modelos grátis do OpenRouter para responder; não envie senha, código ou chave no chat. Você pode exportar seus dados em Exportar meus dados, apagar memórias e conversas, desligar o uso da memória e excluir seus dados em Excluir meus dados. Pagamento por Pix manual é combinado no WhatsApp; nenhum cartão fica salvo aqui.');});
+document.getElementById('deleteData')?.addEventListener('click',async()=>{
+ if(!confirm('Excluir TODAS as suas conversas, memórias e projetos? Isso não tem volta.'))return;
+ if(!confirm('Tem certeza mesmo? Exporte antes se quiser guardar.'))return;
+ try{const r=await fetch('/api/privacy/data',{method:'DELETE',headers:await authHeaders()});const d=await r.json();if(!r.ok)throw new Error(d.error||'Falha ao excluir.');
+  localStorage.removeItem('academy-favorites');history=[];currentConversationId=null;chat.innerHTML='';renderFavorites();loadRecentConversations();
+  toast('Seus dados foram excluídos. A conta de login continua; peça ao dono para apagar a conta se quiser.');}
+ catch(e){toast(e.message);}});
 document.getElementById('shareChat')?.addEventListener('click',async()=>{
  const text=history.map(m=>(m.role==='user'?'Você: ':'IA Academy AI: ')+m.content).join('\n\n');
  if(!text){toast('Nenhuma conversa para compartilhar ainda.');return;}
