@@ -123,7 +123,9 @@ textarea{font-size:16.5px}.send{background:#fff;color:#000;box-shadow:none}
 @keyframes breathe{50%{transform:scale(1.06);box-shadow:0 0 95px rgba(255,255,255,.32)}}
 .voice-status{font-size:19px;font-weight:720;text-align:center}
 .voice-transcript{color:#d4d4d4;font-size:16px;line-height:1.55;text-align:center;max-width:560px;min-height:52px;margin:10px 0 22px;overflow-wrap:anywhere}
-.voice-actions{display:flex;gap:12px;width:min(100%,460px)}
+.voice-actions{display:flex;gap:18px;justify-content:center;align-items:center;width:min(100%,460px);margin-top:auto;padding-top:18px}
+.orb{border:0;cursor:pointer;color:#fff;font:inherit}.orb:active{transform:scale(.97)}
+.voice-round{width:64px;height:64px;border-radius:50%;border:1px solid #404040;background:#1c1c1c;color:#fff;font-size:25px;display:grid;place-items:center}.voice-round[aria-pressed="true"]{background:#fff;color:#000}.voice-round.end{background:#fff;color:#000;font-size:28px}
 .voice-btn{flex:1;padding:16px;border-radius:999px;border:1px solid #404040;background:#1c1c1c;color:#fff;font-size:16px;font-weight:720}
 .voice-btn[aria-pressed="true"]{background:#fff;color:#000}
 .voice-btn.end{background:#fff;color:#000;border-color:#fff}
@@ -229,17 +231,17 @@ textarea{min-height:44px}
 <input class="hidden" id="cameraInput" type="file" accept="image/*" capture="environment">
 <input class="hidden" id="photosInput" type="file" accept="image/*" multiple>
 <input class="hidden" id="filesInput" type="file" accept="image/*,.txt,.md,.csv,.json,text/plain,text/markdown,text/csv,application/json" multiple>
-<form class="composer" id="form"><button class="mic plus-btn" id="plusBtn" type="button" aria-label="Adicionar: câmera, fotos, arquivos e mais" aria-haspopup="menu" aria-expanded="false">＋</button><textarea id="input" rows="1" placeholder="Pergunte alguma coisa à IA Academy…" maxlength="12000"></textarea><button class="mic" id="micBtn" type="button" aria-label="Falar por microfone" title="Falar por microfone">🎙</button><button class="mic call-open" id="callBtn" type="button" aria-label="Chamada de voz com a IA" title="Chamada de voz">📞</button><button class="send" id="send" type="submit" aria-label="Enviar mensagem">↑</button></form><div class="footnote" id="voiceNotice" aria-live="polite"></div><div class="footnote">A IA pode cometer erros. Confira informações importantes.</div></div>
+<form class="composer" id="form"><button class="mic plus-btn" id="plusBtn" type="button" aria-label="Adicionar: câmera, fotos, arquivos e mais" aria-haspopup="menu" aria-expanded="false">＋</button><textarea id="input" rows="1" placeholder="Pergunte alguma coisa à IA Academy…" maxlength="12000"></textarea><button class="mic" id="micBtn" type="button" aria-label="Falar por microfone" title="Ditado por microfone">🎙</button><button class="mic call-open" id="callBtn" type="button" aria-label="Chamada de voz com a IA" title="Chamada de voz">📞</button><button class="send" id="send" type="submit" aria-label="Enviar mensagem">↑</button></form><div class="footnote" id="voiceNotice" aria-live="polite"></div><div class="footnote">A IA pode cometer erros. Confira informações importantes.</div></div>
 </section>
 </div>
 <div class="voice-call hidden" id="voiceCall" role="dialog" aria-modal="true" aria-label="Chamada de voz com a IA">
- <div class="voice-top"><div class="hero-mark small">IA</div><div><strong>IA Academy AI</strong><div class="voice-sub">Chamada de voz</div></div></div>
- <div class="orb" id="voiceOrb" aria-hidden="true"><span></span></div>
- <div class="voice-status" id="voiceStatus">Preparando…</div>
+ <button class="orb" id="voiceOrb" type="button" aria-label="Toque para falar ou interromper"><span></span></button>
+ <div class="voice-status" id="voiceStatus">Toque para falar</div>
  <div class="voice-transcript" id="voiceTranscript" aria-live="polite"></div>
  <div class="voice-actions">
-  <button class="voice-btn" id="voiceMute" type="button" aria-pressed="false">🎙 Mudo</button>
-  <button class="voice-btn end" id="voiceEnd" type="button">Encerrar</button>
+  <button class="voice-round" id="voiceCamera" type="button" aria-label="Câmera" title="Câmera">📷</button>
+  <button class="voice-round" id="voiceMute" type="button" aria-pressed="false" aria-label="Mudo" title="Mudo">🎙</button>
+  <button class="voice-round end" id="voiceEnd" type="button" aria-label="Encerrar chamada" title="Encerrar">✕</button>
  </div>
 </div>
 <div class="sheet-wrap hidden" id="modelSheetWrap" role="dialog" aria-modal="true" aria-label="Escolher modelo">
@@ -587,7 +589,7 @@ form.onsubmit=async e=>{
  const userBox=add('user',rawText||'📎 Anexo enviado');
  sentAttachments.filter(a=>a.dataUrl).forEach(a=>{const img=document.createElement('img');img.className='attached';img.src=a.dataUrl;img.alt=a.name;userBox.appendChild(img);});
  history.push({role:'user',content:text.slice(0,12000)});send.disabled=true;persistMessage('user',text).catch(()=>{});const wait=add('assistant','Preparando resposta…');const payload=JSON.stringify({messages:history.slice(-8),projectContext:activeProjectContext,modelId:document.getElementById('modelSelect').value,effort,attachments:sentAttachments.filter(a=>a.dataUrl).map(a=>({name:a.name,type:a.type,dataUrl:a.dataUrl}))});
- try{let reply='';try{const r=await fetch('/api/chat/stream',{method:'POST',headers:await authHeaders(),body:payload});if(!r.ok||!r.body)throw new Error(((await r.json().catch(()=>({}))).error)||('Erro '+r.status));const reader=r.body.getReader(),dec=new TextDecoder();let buf='';while(true){const {done,value}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});const parts=buf.split('\n\n');buf=parts.pop();for(const part of parts){if(!part.startsWith('data:'))continue;const data=JSON.parse(part.slice(5));if(data.error)throw new Error(data.error);if(data.delta){reply+=data.delta;wait.textContent=reply;chat.scrollTop=chat.scrollHeight;}}}if(!reply)throw new Error('Resposta vazia');}catch(streamErr){if(reply)throw streamErr;const r=await fetch('/api/chat',{method:'POST',headers:await authHeaders(),body:payload});const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||streamErr.message);reply=data.reply;wait.textContent=reply;}history.push({role:'assistant',content:reply});try{await persistMessage('assistant',reply);}catch(saveError){add('error','A resposta foi gerada, mas não pôde ser salva no histórico.');}}
+ try{let reply='';try{callAbort=new AbortController();const r=await fetch('/api/chat/stream',{method:'POST',headers:await authHeaders(),body:payload,signal:callAbort.signal});if(!r.ok||!r.body)throw new Error(((await r.json().catch(()=>({}))).error)||('Erro '+r.status));const reader=r.body.getReader(),dec=new TextDecoder();let buf='';while(true){const {done,value}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});const parts=buf.split('\n\n');buf=parts.pop();for(const part of parts){if(!part.startsWith('data:'))continue;const data=JSON.parse(part.slice(5));if(data.error)throw new Error(data.error);if(data.delta){reply+=data.delta;wait.textContent=reply;chat.scrollTop=chat.scrollHeight;}}}if(!reply)throw new Error('Resposta vazia');}catch(streamErr){if(reply)throw streamErr;const r=await fetch('/api/chat',{method:'POST',headers:await authHeaders(),body:payload});const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||streamErr.message);reply=data.reply;wait.textContent=reply;}history.push({role:'assistant',content:reply});try{await persistMessage('assistant',reply);}catch(saveError){add('error','A resposta foi gerada, mas não pôde ser salva no histórico.');}}
  catch(err){wait.className='msg error';wait.textContent='Não foi possível concluir: '+err.message;history.pop();if(/entre na sua conta/i.test(err.message))authGate.classList.remove('hidden');}
  send.disabled=false;input.focus();
 };
@@ -601,10 +603,10 @@ const canRecord=Boolean(navigator.mediaDevices?.getUserMedia&&window.MediaRecord
 let activeStop=null;
 function stopRecording(){if(activeStop){const s=activeStop;activeStop=null;s();}}
 /* Grava até silêncio (0,7s depois de falar), máx. 20s. Sem som do sistema. */
-function recordSpeech(onStatus,maxMs=15000){
+function recordSpeech(onStatus,maxMs=15000,sharedStream=null){
  return new Promise(async(resolve,reject)=>{
-  let stream;
-  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1,sampleRate:16000}});}
+  let stream=sharedStream;
+  try{if(!stream)stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1,sampleRate:16000}});}
   catch(e){reject(new Error('Permita o microfone no navegador para falar.'));return;}
   const mime=['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg;codecs=opus'].find(m=>MediaRecorder.isTypeSupported?.(m))||'';
   const rec=new MediaRecorder(stream,{...(mime?{mimeType:mime}:{}),audioBitsPerSecond:16000});
@@ -614,21 +616,21 @@ function recordSpeech(onStatus,maxMs=15000){
    ctx.createMediaStreamSource(stream).connect(analyser);}catch(e){}
   const finish=()=>{if(done)return;done=true;clearInterval(timer);
    try{if(rec.state!=='inactive')rec.stop();}catch(e){}
-   stream.getTracks().forEach(t=>t.stop());ctx?.close?.().catch(()=>{});};
+   if(!sharedStream)stream.getTracks().forEach(t=>t.stop());ctx?.close?.().catch(()=>{});};
   activeStop=finish;
   const timer=setInterval(()=>{
    if(analyser){const data=new Uint8Array(analyser.fftSize);analyser.getByteTimeDomainData(data);
     let sum=0;for(const v of data){const d=(v-128)/128;sum+=d*d;}
     const rms=Math.sqrt(sum/data.length);
-    if(rms>0.025){heard=true;lastLoud=Date.now();onStatus?.('Ouvindo você…');}}
+    if(rms>0.018){heard=true;lastLoud=Date.now();onStatus?.('Ouvindo você…');}}
    const now=Date.now();
-   if(heard&&now-lastLoud>550)finish();
+   if(heard&&now-lastLoud>450)finish();
    else if(!heard&&now-started>6000)finish();
    else if(now-started>maxMs)finish();
   },60);
   rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
   rec.onstop=()=>{activeStop=null;resolve(heard?new Blob(chunks,{type:rec.mimeType||mime||'audio/webm'}):null);};
-  rec.onerror=()=>{activeStop=null;stream.getTracks().forEach(t=>t.stop());reject(new Error('Não consegui gravar. Tente de novo.'));};
+  rec.onerror=()=>{activeStop=null;if(!sharedStream)stream.getTracks().forEach(t=>t.stop());reject(new Error('Não consegui gravar. Tente de novo.'));};
   rec.start(250);onStatus?.('Ouvindo… fale agora.');
  });
 }
@@ -672,7 +674,7 @@ micBtn.onclick=async()=>{
  }catch(e){voiceFallback(e.message);}
  dictating=false;micBtn.classList.remove('listening');input.focus();
 };
-let callActive=false,callMuted=false,callBusy=false,callErrors=0,speechSeq=0,speechDone=null,lastSpoken='',callAudio=new Audio(),callAudioUrl=null;callAudio.preload='auto';
+let callActive=false,callMuted=false,callBusy=false,callErrors=0,speechSeq=0,speechDone=null,lastSpoken='',callAudio=new Audio(),callAudioUrl=null,callStream=null,callAbort=null,callTurnSeq=0,bargeStop=null,callListening=false;callAudio.preload='auto';
 const voiceCall=document.getElementById('voiceCall'),voiceOrb=document.getElementById('voiceOrb'),
  voiceStatus=document.getElementById('voiceStatus'),voiceTranscript=document.getElementById('voiceTranscript'),
  voiceMute=document.getElementById('voiceMute');
@@ -754,7 +756,7 @@ async function speakReply(text){
  if(!clean||clean===lastSpoken)return;
  lastSpoken=clean;
  const seq=++speechSeq;
- setCallState('speaking','IA falando…');
+ setCallState('speaking','IA falando… toque para interromper');startBargeIn();
  const chunks=speechChunks(clean);
  let nextFetch=fetchTts(chunks[0]).catch(()=>null); /* pré-busca próxima frase */
  for(let i=0;i<chunks.length;i++){
@@ -771,14 +773,37 @@ async function speakReply(text){
  }
  if(speechDone)speechDone=null;
 }
+function stopBargeIn(){if(bargeStop){const f=bargeStop;bargeStop=null;f();}}
+function startBargeIn(){
+ stopBargeIn();if(!callStream||callMuted)return;
+ let ctx,analyser,timer,stopped=false,loudSince=0;const started=Date.now();
+ try{ctx=new(window.AudioContext||window.webkitAudioContext)();analyser=ctx.createAnalyser();analyser.fftSize=512;ctx.createMediaStreamSource(callStream).connect(analyser);}catch(e){return;}
+ bargeStop=()=>{stopped=true;clearInterval(timer);ctx?.close?.().catch(()=>{});};
+ timer=setInterval(()=>{
+  if(stopped||!callActive||callMuted||Date.now()-started<500)return;
+  const data=new Uint8Array(analyser.fftSize);analyser.getByteTimeDomainData(data);
+  let sum=0;for(const v of data){const d=(v-128)/128;sum+=d*d;}
+  const rms=Math.sqrt(sum/data.length);
+  if(rms>0.075){if(!loudSince)loudSince=Date.now();else if(Date.now()-loudSince>180)interruptCall();}
+  else loudSince=0;
+ },60);
+}
+function interruptCall(){
+ if(!callActive)return;
+ callTurnSeq++;stopBargeIn();stopSpeaking();
+ if(callAbort){try{callAbort.abort();}catch(e){}callAbort=null;}
+ callBusy=false;lastSpoken='';
+ if(callMuted){setCallState('','Toque para falar');return;}
+ setCallState('listening','Ouvindo você…');listenCall();
+}
 async function voiceTurn(text){
- callBusy=true;voiceTranscript.textContent='Você: '+text;setCallState('','Pensando…');
+ const turn=++callTurnSeq;callBusy=true;voiceTranscript.textContent='Você: '+text;setCallState('','Pensando…');
  welcome.classList.add('hidden');add('user',text);history.push({role:'user',content:text});
  persistMessage('user',text).catch(()=>{});
  let reply='',spokenUpTo=0,speakQueue=Promise.resolve();
  const queueSentences=final=>{
   const rest=reply.slice(spokenUpTo);
-  const parts=rest.match(/[^.!?…]+[.!?…]+/g)||(rest.trim().length>55?[rest]:[]);
+  const parts=rest.match(/[^.!?…]+[.!?…]+/g)||(rest.trim().length>35?[rest]:[]);
   let consumed=0;
   for(const part of parts){consumed+=part.length;const sentence=part.trim();if(sentence)speakQueue=speakQueue.then(()=>speakReply(sentence));}
   spokenUpTo+=consumed;
@@ -786,7 +811,7 @@ async function voiceTurn(text){
  };
  try{
   const payload=JSON.stringify({messages:history.slice(-6),projectContext:'',modelId:'auto',effort:'rapido',voice:true});
-  const r=await fetch('/api/chat/stream',{method:'POST',headers:await authHeaders(),body:payload});
+  callAbort=new AbortController();const r=await fetch('/api/chat/stream',{method:'POST',headers:await authHeaders(),body:payload,signal:callAbort.signal});
   if(!r.ok||!r.body)throw new Error(((await r.json().catch(()=>({}))).error)||('Erro '+r.status));
   const reader=r.body.getReader(),dec=new TextDecoder();let buf='';
   while(true){const {done,value}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});
@@ -800,51 +825,60 @@ async function voiceTurn(text){
   persistMessage('assistant',reply).catch(()=>{});
   voiceTranscript.textContent=reply;
   await speakQueue;
- }catch(err){voiceTranscript.textContent='Não foi possível concluir: '+err.message;if(!reply)history.pop();}
- callBusy=false;
+ }catch(err){if(turn!==callTurnSeq||err.name==='AbortError')return;voiceTranscript.textContent='Não foi possível concluir: '+err.message;if(!reply)history.pop();}
+ if(turn!==callTurnSeq)return;callAbort=null;stopBargeIn();callBusy=false;
  if(callActive&&!callMuted)listenCall();
- else if(callActive)setCallState('','Mudo ativado');
+ else if(callActive)setCallState('','Toque para falar');
 }
 async function listenCall(){
- if(!callActive||callMuted||callBusy)return;
- setCallState('listening','Ouvindo você…');
+ if(!callActive||callMuted||callBusy||callListening)return;
+ callListening=true;setCallState('listening','Ouvindo você…');
  try{
-  const blob=await recordSpeech(msg=>setCallState('listening',msg),12000);
+  const blob=await recordSpeech(msg=>setCallState('listening',msg),12000,callStream);callListening=false;
   if(!callActive||callMuted||callBusy)return;
   if(!blob){
-   if(++callErrors>=3){voiceTranscript.textContent='Não consegui ouvir. Fale perto do celular ou encerre e tente de novo.';setCallState('','Sem áudio');return;}
+   if(++callErrors>=3){voiceTranscript.textContent='Não consegui ouvir. Fale perto do celular ou encerre e tente de novo.';setCallState('','Toque para falar');return;}
    return listenCall();
   }
   setCallState('','Entendendo…');
   const text=await transcribeBlob(blob);
   if(!callActive||callMuted)return;
   if(text){callErrors=0;voiceTranscript.textContent=text;voiceTurn(text);return;}
-  if(++callErrors>=3){voiceTranscript.textContent='Não entendi o áudio. Encerre e tente de novo.';setCallState('','Sem áudio');return;}
+  if(++callErrors>=3){voiceTranscript.textContent='Não entendi o áudio. Encerre e tente de novo.';setCallState('','Toque para falar');return;}
   listenCall();
- }catch(e){
+ }catch(e){callListening=false;
   if(!callActive||callMuted)return;
   if(++callErrors>=3){voiceTranscript.textContent='Não consegui ouvir. Fale de novo, perto do celular.';setCallState('','Ouvindo você…');callErrors=0;return listenCall();}
   voiceTranscript.textContent='Não ouvi direito, fala de novo.';return listenCall();
  }
 }
 function endCall(){
- callActive=false;callBusy=false;
- stopRecording();stopSpeaking();lastSpoken='';
+ callActive=false;callBusy=false;callListening=false;callTurnSeq++;
+ stopBargeIn();if(callAbort){try{callAbort.abort();}catch(e){}callAbort=null;}stopRecording();stopSpeaking();lastSpoken='';
+ if(callStream){callStream.getTracks().forEach(t=>t.stop());callStream=null;}
  voiceCall.classList.add('hidden');
 }
-callBtn.onclick=()=>{
+callBtn.onclick=async()=>{
  if(!authSession){voiceFallback('Entre na sua conta para usar a chamada de voz.');authGate.classList.remove('hidden');return;}
  if(!canRecord){voiceFallback('Seu aparelho/navegador não suporta chamada de voz aqui. Tente o Chrome atualizado ou use o chat digitando.');return;}
- fetch('/api/health',{cache:'no-store'}).catch(()=>{});callActive=true;callMuted=false;callErrors=0;lastSpoken='';try{callAudio.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';callAudio.play().catch(()=>{});if('speechSynthesis' in window)speechSynthesis.getVoices();}catch(e){}voiceMute.setAttribute('aria-pressed','false');voiceMute.textContent='🎙 Mudo';
+ fetch('/api/health',{cache:'no-store'}).catch(()=>{});callActive=true;callListening=false;
+ try{callStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1,sampleRate:16000}});}catch(e){callActive=false;voiceFallback('Permita o microfone no navegador para falar.');return;}callMuted=false;callErrors=0;lastSpoken='';try{callAudio.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';callAudio.play().catch(()=>{});if('speechSynthesis' in window)speechSynthesis.getVoices();}catch(e){}voiceMute.setAttribute('aria-pressed','false');voiceMute.textContent='🎙';
  voiceTranscript.textContent='';voiceCall.classList.remove('hidden');
  setCallState('listening','Ouvindo você…');listenCall();
 };
 voiceMute.onclick=()=>{
  callMuted=!callMuted;voiceMute.setAttribute('aria-pressed',String(callMuted));
- voiceMute.textContent=callMuted?'🔇 Mudo':'🎙 Mudo';
- if(callMuted){stopRecording();stopSpeaking();setCallState('','Mudo ativado');}
+ voiceMute.textContent=callMuted?'🔇':'🎙';
+ if(callMuted){callTurnSeq++;stopBargeIn();if(callAbort){try{callAbort.abort();}catch(e){}callAbort=null;}callBusy=false;callListening=false;stopRecording();stopSpeaking();setCallState('','Toque para falar');}
  else if(callActive&&!callBusy)listenCall();
 };
+voiceOrb.onclick=()=>{
+ if(!callActive)return;
+ if(callMuted){voiceMute.onclick();return;}
+ if(callListening){stopRecording();return;}
+ interruptCall();
+};
+document.getElementById('voiceCamera').onclick=()=>{document.getElementById('cameraInput').click();};
 document.getElementById('voiceEnd').onclick=endCall;
 
 

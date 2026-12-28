@@ -540,7 +540,7 @@ app.get("/api/health", (_req, res) => {
     paymentProvider: "mercado_pago",
     manualPix: true,
     naturalVoice: Boolean(process.env.OPENROUTER_API_KEY),
-    voiceProvider: process.env.OPENROUTER_API_KEY ? "openrouter-free-tts" : null, fastVoice: true, voiceModel: "nvidia/nemotron-3.5-lightning:free"
+    voiceProvider: process.env.OPENROUTER_API_KEY ? "openrouter-free-tts" : null, fastVoice: true, voiceUi: "fullscreen-orb-bargein", voiceModel: "nvidia/nemotron-3.5-lightning:free"
   });
 });
 
@@ -620,7 +620,7 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
     const knownPlan = v.model.minPlan === "free" ? "free" : await loadPlanId(auth);
     if (knownPlan && !modelAllowed(v.model, knownPlan))
       return res.status(403).json({ error: `Este modelo exige o plano ${v.model.minPlan}.` });
-    [quota, memories] = await Promise.all([consumeChatQuota(auth), loadUserMemory(auth).catch(() => [])]);
+    [quota, memories] = await Promise.all([consumeChatQuota(auth), v.voice ? Promise.resolve([]) : loadUserMemory(auth).catch(() => [])]);
     if (!quota?.allowed) return res.status(429).json({
       error: `Você atingiu seu limite diário de ${quota?.daily_limit || 500} mensagens. Sua cota será renovada à meia-noite (horário de Brasília).`,
       used: quota?.used || 0, limit: quota?.daily_limit || 500
@@ -688,7 +688,7 @@ app.post("/api/tts", voiceLimiter, async (req, res) => {
       const r = await openRouterAudio("/audio/speech", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model, input: text, response_format: "mp3", speed: 1.05 })
-      }, 7000);
+      }, 5000);
       const type = r.headers.get("content-type") || "";
       const buf = Buffer.from(await r.arrayBuffer());
       if (!r.ok || !type.startsWith("audio/") || buf.length < 500) throw new Error("tts " + r.status);
@@ -711,32 +711,36 @@ app.post("/api/transcribe", voiceLimiter, async (req, res) => {
   if (!match || match[2].length > 9000000) return res.status(400).json({ error: "Não consegui ouvir esse áudio. Fale de novo, pode ser frase longa." });
   const format = match[1].includes("mp4") || match[1].includes("m4a") ? "m4a" : match[1].includes("ogg") ? "ogg" : match[1].includes("wav") ? "wav" : "webm";
   const cleanText = t => String(t || "").replace(/<\|speaker:\d+\|>/g, " ").replace(/\[(laughter|risos|silence|silêncio)\]/gi, " ").replace(/\s+/g, " ").trim();
-  // 1) Fish grátis no formato oficial JSON/base64 (multipart demorava/falhava no provedor).
-  try {
-    const r = await openRouterAudio("/audio/transcriptions", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: process.env.STT_MODEL || "fish-audio/transcribe-2-pro:free",
-        input_audio: { data: match[2], format }, language: "pt", temperature: 0 })
-    }, 8000);
-    const data = await r.json().catch(() => ({}));
-    if (r.ok && cleanText(data.text)) return res.json({ text: cleanText(data.text) });
-    console.error("STT fish falhou:", r.status);
-  } catch (e) { console.error("STT fish timeout/erro:", e?.name || e?.message); }
-  // 2) Reserva grátis: modelo omni que ouve áudio e devolve só a transcrição.
-  try {
-    const r = await openRouterAudio("/chat/completions", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-        messages: [{ role: "user", content: [
-          { type: "text", text: "Transcreva exatamente o áudio em português. Responda só com a transcrição, sem comentários." },
-          { type: "input_audio", input_audio: { data: match[2], format } }] }],
-        max_tokens: 160, temperature: 0, reasoning: { exclude: true } })
-    }, 10000);
-    const data = await r.json().catch(() => ({}));
-    const text = cleanText(data.choices?.[0]?.message?.content);
-    if (r.ok && text) return res.json({ text });
-    console.error("STT reserva falhou:", r.status);
-  } catch (e) { console.error("STT reserva timeout/erro:", e?.name || e?.message); }
+  // Corrida paralela Fish x reserva omni: quem transcrever primeiro ganha (antes era sequencial 8s+10s).
+  const attempts = [
+    async () => {
+      const r = await openRouterAudio("/audio/transcriptions", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: process.env.STT_MODEL || "fish-audio/transcribe-2-pro:free",
+          input_audio: { data: match[2], format }, language: "pt", temperature: 0 })
+      }, 6000);
+      const data = await r.json().catch(() => ({}));
+      const text = cleanText(data.text);
+      if (!r.ok || !text) throw new Error("stt fish " + r.status);
+      return text;
+    },
+    async () => {
+      const r = await openRouterAudio("/chat/completions", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+          messages: [{ role: "user", content: [
+            { type: "text", text: "Transcreva exatamente o áudio em português. Responda só com a transcrição, sem comentários." },
+            { type: "input_audio", input_audio: { data: match[2], format } }] }],
+          max_tokens: 160, temperature: 0, reasoning: { exclude: true } })
+      }, 6000);
+      const data = await r.json().catch(() => ({}));
+      const text = cleanText(data.choices?.[0]?.message?.content);
+      if (!r.ok || !text) throw new Error("stt reserva " + r.status);
+      return text;
+    }
+  ];
+  try { return res.json({ text: await Promise.any(attempts.map(fn => fn())) }); }
+  catch (e) { console.error("STT corrida falhou:", e?.errors?.map(x => x.message).join(" | ") || e?.message); }
   return res.status(503).json({ error: "Não consegui transcrever agora. Tente de novo." });
 });
 

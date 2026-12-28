@@ -439,7 +439,7 @@ test("ligação rápida: STT JSON, TTS paralelo, fala por frase em streaming", a
   for (const trecho of ["input_audio: { data: match[2], format }", "Promise.any", "nemotron-3-nano-omni", "timeoutMs = 12000"])
     assert.ok(index.includes(trecho), trecho);
   assert.doesNotMatch(index, /form\.append\("file"/);
-  for (const trecho of ["now-lastLoud>550", "audioBitsPerSecond:16000", "queueSentences", "/api/chat/stream", "fetchTts", "callAudio=new Audio()"])
+  for (const trecho of ["now-lastLoud>450", "audioBitsPerSecond:16000", "queueSentences", "/api/chat/stream", "fetchTts", "callAudio=new Audio()"])
     assert.ok(html.includes(trecho), trecho);
   for (const trecho of ['voice ? "nvidia/nemotron-3.5-lightning:free"', 'effort: voice ? "low"', 'max_tokens: voice ? 120', 'sort: "throughput"'])
     assert.ok(agent.includes(trecho), trecho);
@@ -447,4 +447,19 @@ test("ligação rápida: STT JSON, TTS paralelo, fala por frase em streaming", a
   assert.ok(html.includes("effort:'rapido',voice:true"), "voz rápida");
   assert.ok(html.includes("compressAudio"), "comprime áudio grande");
   assert.ok(index.includes('"/api/transcribe", express.json({ limit: "12mb" })'), "limite áudio 12mb");
+});
+
+test("chamada tela cheia esfera, toque falar, camera/mudo/X, interrupcao barge-in", async () => {
+  const { proc, base } = await startServer();
+  try {
+    const h = await (await fetch(base + "/api/health")).json();
+    assert.equal(h.voiceUi, "fullscreen-orb-bargein"); assert.equal(h.fastVoice, true);
+    const html = await (await fetch(base + "/")).text();
+    for (const trecho of ["Toque para falar","voiceCamera","voiceMute","voiceEnd","voiceOrb.onclick","interruptCall","startBargeIn","callAbort=new AbortController","sharedStream","callStream=await navigator.mediaDevices.getUserMedia","Ditado por microfone","IA falando… toque para interromper"])
+      assert.ok(html.includes(trecho), trecho);
+    assert.doesNotMatch(html, /voice-btn end/);
+    const index = await (await import("node:fs/promises")).readFile(new URL("../server/index.js", import.meta.url), "utf8");
+    assert.ok(index.includes("Promise.any(attempts.map"), "STT em corrida paralela");
+    assert.ok(index.includes("v.voice ? Promise.resolve([])"), "voz sem esperar memoria");
+  } finally { proc.kill(); }
 });
