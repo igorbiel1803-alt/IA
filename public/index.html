@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0b0b0b">
-<title>IA Academy AI — Seu espaço de criação</title>
+<title>IA Academy AI</title>
 <style>
 :root{color-scheme:dark;--bg:#0b0b0b;--panel:#131313;--panel2:#1a1a1a;--line:#2b2b2b;--muted:#9a9a9a;--text:#f6f6f6;--accent:#949494;--accent2:#8f8f8f;--glow:rgba(148,148,148,.18)}
 *{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--text)}
@@ -142,6 +142,40 @@ textarea{font-size:16.5px}.send{background:#fff;color:#000;box-shadow:none}
 .attach-chip button{border:0;background:#333;color:#fff;border-radius:50%;width:24px;height:24px;cursor:pointer}
 .msg img.gen,.msg img.attached{display:block;max-width:100%;border-radius:12px;margin-top:8px}
 .msg a{color:inherit;font-weight:700}
+
+/* Tamanhos consistentes (Igor: letra grande, botões iguais, sem overflow) */
+html,body{overflow-x:hidden}img,video{max-width:100%}
+.topbar .mobile-menu,.topbar .sidebar-close{width:44px;height:44px;flex:0 0 44px}
+.model-btn,.top-plans,.logout{min-height:44px;font-size:14.5px;display:inline-flex;align-items:center}
+.mobile-brand{font-size:16px;white-space:nowrap}
+.nav-item{font-size:16px;min-height:48px}.nav-label{font-size:11.5px}
+.new-chat,.plan-open{font-size:15.5px;min-height:50px}
+.plan-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.product-plan h3{font-size:19px}.product-plan ul{font-size:14.5px;line-height:1.75}
+.product-plan button{font-size:15.5px;min-height:50px}
+.plan-tag{font-size:11.5px}.plans-head p,.plan-notice{font-size:14.5px}
+.back-chat{font-size:15.5px;min-height:44px}
+.auth-box p{font-size:14.5px}.auth-box input{font-size:16px;min-height:50px}
+.auth-submit{font-size:16px;min-height:52px}.auth-switch{font-size:14.5px;min-height:44px}
+.auth-message{font-size:14px}
+.sheet-sub{font-size:14px}.model-row .m-desc{font-size:14px}.badge{font-size:11px}
+.effort-opts button{font-size:14.5px;min-height:48px}.sheet-row{font-size:16px;min-height:52px}
+.memory-item{font-size:15.5px}.memory-editor button,.memory-delete{font-size:14.5px;min-height:46px}
+.memory-editor textarea,.memory-editor input{font-size:16px}
+#adminView input,#adminView select{font-size:16px;min-height:50px}
+#adminView button{font-size:15px;min-height:46px}
+.footnote{font-size:12.5px}
+.mic,.send{width:44px;height:44px;flex:0 0 44px}
+textarea{min-height:44px}
+.msg video.gen{display:block;width:100%;border-radius:12px;margin-top:8px;background:#000}
+@media(max-width:1100px){.plan-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){
+ .plan-grid{grid-template-columns:1fr}.topbar{padding:0 10px;gap:8px}
+ .mobile-brand{display:none}.model-btn{max-width:38vw;font-size:13.5px;padding:8px 10px}
+ .top-plans{font-size:14px;padding:8px 10px}.logout{padding:8px 10px}
+ .composer{gap:6px;padding:7px}.mic,.send{width:41px;height:41px;flex-basis:41px}
+ textarea{padding:10px 4px}
+}
 </style>
 </head>
 <body>
@@ -157,7 +191,7 @@ textarea{font-size:16.5px}.send{background:#fff;color:#000;box-shadow:none}
     <button class="nav-item hidden" type="button" id="navAdmin"><span class="nav-icon">⚙</span> Painel administrativo</button>
   </div>
   <div><div class="nav-label">Conversas recentes</div><div id="recentList"></div></div>
-  <div class="side-bottom"><button class="plan-open" id="openPlans" type="button"><span class="nav-icon">✦</span><span>Planos e recursos avançados</span></button><div class="plan-card"><div class="plan-title">Seu espaço de criação</div><div class="plan-desc">Explore ideias, desenvolva projetos e transforme conceitos em conteúdo.</div><span class="plan-link">IA Academy AI</span></div></div>
+  <div class="side-bottom"><button class="plan-open" id="openPlans" type="button"><span class="nav-icon">✦</span><span>Planos e recursos avançados</span></button></div>
 </aside>
 <section class="main">
 <header class="topbar"><div class="top-left"><button class="mobile-menu" id="mobileMenu" type="button" aria-label="Abrir menu" aria-expanded="false" aria-controls="sidebar">☰</button><div class="mobile-brand">IA Academy AI</div><button class="model-btn" id="modelBtn" type="button" aria-haspopup="dialog">Automático ▾</button><select id="modelSelect" class="hidden" aria-label="Selecionar modelo"><option value="auto">Automático (recomendado)</option><option value="nemotron-lightning-free">Nemotron 3.5 Lightning</option><option value="gemma-4-31b">🔒 Gemma 4 31B (plano Pro)</option></select></div><button class="top-plans" id="openPlansTop" type="button">Ver planos</button><div class="account-tools"><span class="account-email" id="accountEmail"></span><button class="logout" id="logout" type="button">Sair</button><div class="status"><span class="dot" id="dot"></span><span id="status">Conectando…</span></div></div></header>
@@ -195,7 +229,7 @@ textarea{font-size:16.5px}.send{background:#fff;color:#000;box-shadow:none}
 <input class="hidden" id="cameraInput" type="file" accept="image/*" capture="environment">
 <input class="hidden" id="photosInput" type="file" accept="image/*" multiple>
 <input class="hidden" id="filesInput" type="file" accept="image/*,.txt,.md,.csv,.json,text/plain,text/markdown,text/csv,application/json" multiple>
-<form class="composer" id="form"><button class="mic plus-btn" id="plusBtn" type="button" aria-label="Adicionar: câmera, fotos, arquivos e mais" aria-haspopup="menu" aria-expanded="false">＋</button><textarea id="input" rows="1" placeholder="Pergunte alguma coisa à IA Academy…" maxlength="12000" required></textarea><button class="mic" id="micBtn" type="button" aria-label="Falar por microfone" title="Falar por microfone">🎙</button><button class="mic call-open" id="callBtn" type="button" aria-label="Chamada de voz com a IA" title="Chamada de voz">📞</button><button class="send" id="send" type="submit" aria-label="Enviar mensagem">↑</button></form><div class="footnote" id="voiceNotice" aria-live="polite"></div><div class="footnote">A IA pode cometer erros. Confira informações importantes.</div></div>
+<form class="composer" id="form"><button class="mic plus-btn" id="plusBtn" type="button" aria-label="Adicionar: câmera, fotos, arquivos e mais" aria-haspopup="menu" aria-expanded="false">＋</button><textarea id="input" rows="1" placeholder="Pergunte alguma coisa à IA Academy…" maxlength="12000"></textarea><button class="mic" id="micBtn" type="button" aria-label="Falar por microfone" title="Falar por microfone">🎙</button><button class="mic call-open" id="callBtn" type="button" aria-label="Chamada de voz com a IA" title="Chamada de voz">📞</button><button class="send" id="send" type="submit" aria-label="Enviar mensagem">↑</button></form><div class="footnote" id="voiceNotice" aria-live="polite"></div><div class="footnote">A IA pode cometer erros. Confira informações importantes.</div></div>
 </section>
 </div>
 <div class="voice-call hidden" id="voiceCall" role="dialog" aria-modal="true" aria-label="Chamada de voz com a IA">
@@ -225,7 +259,7 @@ textarea{font-size:16.5px}.send{background:#fff;color:#000;box-shadow:none}
 </div>
 <div class="auth-gate hidden" id="authGate">
   <form class="auth-box" id="authForm">
-    <div class="brand" style="padding:0;margin-bottom:18px"><div class="brand-mark">IA</div><div><div class="brand-name">IA Academy AI</div><div class="brand-sub">Sua conta</div></div></div>
+    <div class="brand" style="padding:0;margin-bottom:18px"><div class="brand-mark">IA</div><div><div class="brand-name">IA Academy AI</div></div></div>
     <h2 id="authTitle">Entrar na sua conta</h2>
     <p id="authIntro">Acesse suas conversas e recursos da IA Academy AI.</p>
     <input id="authName" type="text" maxlength="80" placeholder="Seu nome" autocomplete="name" class="hidden">
@@ -241,7 +275,7 @@ textarea{font-size:16.5px}.send{background:#fff;color:#000;box-shadow:none}
     <div class="auth-message" id="authMessage" aria-live="polite"></div>
   </form>
 </div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="/supabase.js"></script>
 <script>
 const plansView=document.getElementById('plansView'),projectsView=document.getElementById('projectsView'),memoryView=document.getElementById('memoryView'),mobileMenu=document.getElementById('mobileMenu'),sidebar=document.getElementById('sidebar');
 const chat=document.getElementById('chat'),form=document.getElementById('form'),input=document.getElementById('input'),send=document.getElementById('send'),statusEl=document.getElementById('status'),dot=document.getElementById('dot'),welcome=document.getElementById('welcome'),cards=document.getElementById('cards');
@@ -319,6 +353,7 @@ function renderAuth(){
 }
 authSwitch.onclick=()=>{signupMode=!signupMode;authMessage.textContent='';renderAuth();};
 document.getElementById('forgotPassword').onclick=async()=>{
+ if(!authClient){authMessage.textContent='Login indisponível no momento. Recarregue a página.';return;}
  const email=document.getElementById('authEmail').value.trim();
  if(!email){authMessage.textContent='Digite seu e-mail primeiro.';return;}
  authMessage.textContent='Enviando instruções…';
@@ -326,6 +361,7 @@ document.getElementById('forgotPassword').onclick=async()=>{
  authMessage.textContent=error?authErrorText(error):'Se o endereço estiver cadastrado, você receberá um link para criar uma nova senha. Confira também spam/lixo eletrônico.';
 };
 resendBtn.onclick=async()=>{
+ if(!authClient){authMessage.textContent='Login indisponível no momento. Recarregue a página.';return;}
  const email=document.getElementById('authEmail').value.trim();
  if(!email){authMessage.textContent='Digite seu e-mail primeiro.';return;}
  resendBtn.disabled=true;authMessage.textContent='Reenviando confirmação…';
@@ -334,6 +370,7 @@ resendBtn.onclick=async()=>{
  resendBtn.disabled=false;
 };
 verifyCodeBtn.onclick=async()=>{
+ if(!authClient){authMessage.textContent='Login indisponível no momento. Recarregue a página.';return;}
  const email=document.getElementById('authEmail').value.trim();
  const token=authCode.value.replace(/\D/g,'');
  if(!email||token.length<6){authMessage.textContent='Digite seu e-mail e o código recebido.';return;}
@@ -345,7 +382,7 @@ verifyCodeBtn.onclick=async()=>{
  authSession=result.data.session;showCodeTools(false);renderAuth();authMessage.textContent='';
 };
 authForm.onsubmit=async e=>{
- e.preventDefault();authSubmit.disabled=true;authMessage.textContent='Aguarde…';
+ e.preventDefault();if(!authClient){authMessage.textContent='Login indisponível no momento. Recarregue a página.';return;}authSubmit.disabled=true;authMessage.textContent='Aguarde…';
  const email=document.getElementById('authEmail').value.trim();
  const password=document.getElementById('authPassword').value;
  try{
@@ -374,8 +411,8 @@ authClient?.auth.onAuthStateChange((event,session)=>{authSession=session;if(even
  if(urlError&&!authSession){showCodeTools(true);authMessage.textContent=authErrorText({message:decodeURIComponent(urlError.replace(/\+/g,' '))});}
  else if(recoveryMode&&authSession)authMessage.textContent='Link aceito. Digite sua nova senha.';
  else if(recoveryMode)authMessage.textContent='Abra o link mais recente de recuperação enviado ao seu e-mail.';const account=document.getElementById('accountEmail');if(account)account.textContent=authSession?.user?.email||'';if(authSession){loadRecentConversations();checkAdmin();}})();
-async function authHeaders(){const {data}=await authClient.auth.getSession();authSession=data.session;if(!authSession)throw new Error('Entre na sua conta para continuar.');return {'Content-Type':'application/json','Authorization':'Bearer '+authSession.access_token};}
-document.getElementById('logout').onclick=async()=>{await authClient.auth.signOut();authSession=null;renderAuth();};
+async function authHeaders(){if(!authClient)throw new Error('Entre na sua conta para continuar.');const {data}=await authClient.auth.getSession();authSession=data.session;if(!authSession)throw new Error('Entre na sua conta para continuar.');return {'Content-Type':'application/json','Authorization':'Bearer '+authSession.access_token};}
+document.getElementById('logout').onclick=async()=>{try{await authClient?.auth.signOut();}catch(e){}authSession=null;userPlan='free';document.getElementById('navAdmin').classList.add('hidden');endCall();renderAuth();};
 function add(role,text){const d=document.createElement('div');d.className='msg '+role;d.textContent=text;chat.appendChild(d);chat.scrollTop=chat.scrollHeight;return d;}
 function showPlans(){welcome.classList.add('hidden');cards.classList.add('hidden');chat.classList.add('hidden');projectsView.classList.add('hidden');memoryView.classList.add('hidden');plansView.classList.remove('hidden');document.querySelector('.composer-wrap').classList.add('hidden');sidebar.classList.remove('open');}
 function showProjects(){welcome.classList.add('hidden');cards.classList.add('hidden');chat.classList.add('hidden');plansView.classList.add('hidden');memoryView.classList.add('hidden');projectsView.classList.remove('hidden');document.querySelector('.composer-wrap').classList.add('hidden');sidebar.classList.remove('open');loadProjects();}
@@ -414,13 +451,13 @@ document.getElementById('saveMemory').onclick=async()=>{
  if(!content){notice.textContent='Escreva uma memória antes de salvar.';return;}
  try{const r=await fetch('/api/memories',{method:'POST',headers:await authHeaders(),body:JSON.stringify({content})});const d=await r.json();if(!r.ok)throw new Error(d.error||'Falha ao salvar.');field.value='';notice.textContent='Memória salva.';loadMemories();}catch(e){notice.textContent=e.message;}
 };
-function showChat(){document.getElementById('adminView').classList.add('hidden');plansView.classList.add('hidden');projectsView.classList.add('hidden');memoryView.classList.add('hidden');document.querySelector('.composer-wrap').classList.remove('hidden');chat.classList.remove('hidden');if(!history.length){welcome.classList.remove('hidden');cards.classList.remove('hidden');}}
+function showChat(){if(!authSession){authGate.classList.remove('hidden');}document.getElementById('adminView').classList.add('hidden');plansView.classList.add('hidden');projectsView.classList.add('hidden');memoryView.classList.add('hidden');document.querySelector('.composer-wrap').classList.remove('hidden');chat.classList.remove('hidden');if(!history.length){welcome.classList.remove('hidden');cards.classList.remove('hidden');}}
 const menuOverlay=document.getElementById('menuOverlay');
 function setMenu(open){sidebar.classList.toggle('open',open);menuOverlay.classList.toggle('open',open);mobileMenu.setAttribute('aria-expanded',String(open));mobileMenu.setAttribute('aria-label',open?'Fechar menu':'Abrir menu');}
 mobileMenu.onclick=()=>setMenu(!sidebar.classList.contains('open'));
 document.getElementById('closeMenu').onclick=()=>setMenu(false);
 menuOverlay.onclick=()=>setMenu(false);
-document.addEventListener('keydown',e=>{if(e.key==='Escape')setMenu(false);});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){setMenu(false);setPlusMenu(false);closeModelSheet();}});
 sidebar.addEventListener('click',e=>{if(e.target.closest('button')&&window.innerWidth<=760)setMenu(false);});
 function openPlans(){authGate.classList.add('hidden');document.getElementById('adminView').classList.add('hidden');showPlans();setMenu(false);window.scrollTo({top:0,behavior:'smooth'});}
 document.getElementById('openPlans').onclick=openPlans;
@@ -455,7 +492,7 @@ function currentModel(){return document.getElementById('modelSelect').value||'au
 function renderModelSheet(){
  const sel=document.getElementById('modelSelect');
  const list=catalog.length?catalog:FALLBACK_MODELS;
- if(!sel.options.length){list.forEach(m=>{const o=document.createElement('option');o.value=m.id;o.textContent=cleanLabel(m);sel.appendChild(o);});}
+ const keep=sel.value;sel.innerHTML='';list.forEach(m=>{const o=document.createElement('option');o.value=m.id;o.textContent=cleanLabel(m);sel.appendChild(o);});sel.value=list.some(m=>m.id===keep)?keep:'auto';
  const cur=list.find(m=>m.id===currentModel())||list[0];
  document.getElementById('modelBtn').textContent=cleanLabel(cur)+' ▾';
  const box=document.getElementById('modelList');box.innerHTML='';
@@ -551,7 +588,7 @@ form.onsubmit=async e=>{
  sentAttachments.filter(a=>a.dataUrl).forEach(a=>{const img=document.createElement('img');img.className='attached';img.src=a.dataUrl;img.alt=a.name;userBox.appendChild(img);});
  history.push({role:'user',content:text.slice(0,12000)});send.disabled=true;try{await persistMessage('user',text);}catch(saveError){add('error','A conversa não pôde ser salva no histórico: '+saveError.message);}const wait=add('assistant','Preparando resposta…');const payload=JSON.stringify({messages:history.slice(-12),projectContext:activeProjectContext,modelId:document.getElementById('modelSelect').value,effort,attachments:sentAttachments.filter(a=>a.dataUrl).map(a=>({name:a.name,type:a.type,dataUrl:a.dataUrl}))});
  try{let reply='';try{const r=await fetch('/api/chat/stream',{method:'POST',headers:await authHeaders(),body:payload});if(!r.ok||!r.body)throw new Error(((await r.json().catch(()=>({}))).error)||('Erro '+r.status));const reader=r.body.getReader(),dec=new TextDecoder();let buf='';while(true){const {done,value}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});const parts=buf.split('\n\n');buf=parts.pop();for(const part of parts){if(!part.startsWith('data:'))continue;const data=JSON.parse(part.slice(5));if(data.error)throw new Error(data.error);if(data.delta){reply+=data.delta;wait.textContent=reply;chat.scrollTop=chat.scrollHeight;}}}if(!reply)throw new Error('Resposta vazia');}catch(streamErr){if(reply)throw streamErr;const r=await fetch('/api/chat',{method:'POST',headers:await authHeaders(),body:payload});const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||streamErr.message);reply=data.reply;wait.textContent=reply;}history.push({role:'assistant',content:reply});try{await persistMessage('assistant',reply);}catch(saveError){add('error','A resposta foi gerada, mas não pôde ser salva no histórico.');}}
- catch(err){wait.className='msg error';wait.textContent='Não foi possível concluir: '+err.message;history.pop();}
+ catch(err){wait.className='msg error';wait.textContent='Não foi possível concluir: '+err.message;history.pop();if(/entre na sua conta/i.test(err.message))authGate.classList.remove('hidden');}
  send.disabled=false;input.focus();
 };
 /* Microfone + chamada de voz (Web Speech API pt-BR, mesmo chat/modelo/plano) */
@@ -568,9 +605,9 @@ micBtn.onclick=()=>{
  dictation.onresult=e=>{let t='';for(const r of e.results)t+=r[0].transcript;input.value=t;input.dispatchEvent(new Event('input'));};
  dictation.onerror=e=>voiceFallback(e.error==='not-allowed'?'Permita o microfone no navegador para falar.':'Não consegui ouvir. Toque no microfone e tente de novo.');
  dictation.onend=()=>{dictation=null;micBtn.classList.remove('listening');input.focus();};
- dictation.start();
+ try{dictation.start();}catch(e){dictation=null;micBtn.classList.remove('listening');voiceFallback('Não consegui abrir o microfone. Toque de novo.');}
 };
-let callActive=false,callMuted=false,callRec=null,callBusy=false;
+let callActive=false,callMuted=false,callRec=null,callBusy=false,callErrors=0,callTimer=null;
 const voiceCall=document.getElementById('voiceCall'),voiceOrb=document.getElementById('voiceOrb'),
  voiceStatus=document.getElementById('voiceStatus'),voiceTranscript=document.getElementById('voiceTranscript'),
  voiceMute=document.getElementById('voiceMute');
@@ -608,15 +645,17 @@ function listenCall(){
  let finalText='';
  callRec.onresult=e=>{let interim='';for(const r of e.results){if(r.isFinal)finalText+=r[0].transcript;else interim+=r[0].transcript;}voiceTranscript.textContent=finalText||interim;};
  callRec.onerror=e=>{
-  if(!callActive)return;
-  if(e.error==='not-allowed'){voiceTranscript.textContent='Permita o microfone no navegador para conversar por voz.';endCall();return;}
-  if(e.error!=='aborted')setTimeout(listenCall,600);
+  if(e.error==='not-allowed'||e.error==='service-not-allowed'){voiceTranscript.textContent='Permita o microfone no navegador para conversar por voz.';endCall();}
+  else if(e.error!=='aborted'&&e.error!=='no-speech')callErrors++;
  };
- callRec.onend=()=>{callRec=null;if(!callActive||callMuted||callBusy)return;const t=finalText.trim();if(t)voiceTurn(t);else listenCall();};
- try{callRec.start();}catch(e){setTimeout(listenCall,600);}
+ callRec.onend=()=>{callRec=null;if(!callActive||callMuted||callBusy)return;const t=finalText.trim();
+  if(t){callErrors=0;voiceTurn(t);return;}
+  if(callErrors>=3){voiceTranscript.textContent='A chamada não conseguiu ouvir neste aparelho/navegador. Encerre e tente o Chrome atualizado, ou use o microfone do chat.';setCallState('','Sem áudio');return;}
+  clearTimeout(callTimer);callTimer=setTimeout(listenCall,500);};
+ try{callRec.start();}catch(e){callRec=null;clearTimeout(callTimer);callTimer=setTimeout(listenCall,700);}
 }
 function endCall(){
- callActive=false;callBusy=false;
+ callActive=false;callBusy=false;clearTimeout(callTimer);
  if(callRec){try{callRec.abort();}catch(e){}callRec=null;}
  if('speechSynthesis' in window)speechSynthesis.cancel();
  voiceCall.classList.add('hidden');
@@ -625,7 +664,7 @@ callBtn.onclick=()=>{
  if(!authSession){voiceFallback('Entre na sua conta para usar a chamada de voz.');authGate.classList.remove('hidden');return;}
  if(!SpeechRec){voiceFallback('Seu aparelho/navegador não suporta chamada de voz aqui. Tente o Chrome atualizado ou use o chat digitando.');return;}
  if(!('speechSynthesis' in window))voiceFallback('Seu aparelho não suporta a voz da IA; a resposta vai aparecer escrita na tela da chamada.');
- callActive=true;callMuted=false;voiceMute.setAttribute('aria-pressed','false');voiceMute.textContent='🎙 Mudo';
+ callActive=true;callMuted=false;callErrors=0;voiceMute.setAttribute('aria-pressed','false');voiceMute.textContent='🎙 Mudo';
  voiceTranscript.textContent='';voiceCall.classList.remove('hidden');
  setCallState('listening','Ouvindo você…');listenCall();
 };
@@ -656,9 +695,13 @@ function renderAttachments(){
 async function handleFiles(fileList){
  for(const file of [...fileList].slice(0,3-attachments.length)){
   if(file.type.startsWith('image/')){
-   if(file.size>2500000){voiceFallback('Imagem muito grande (máx. 2,5 MB). Escolha outra.');continue;}
-   const dataUrl=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(file);});
-   attachments.push({name:file.name||'imagem.jpg',type:file.type,dataUrl});
+   try{
+    const bmp=await createImageBitmap(file);
+    const scale=Math.min(1,1280/Math.max(bmp.width,bmp.height));
+    const cv=document.createElement('canvas');cv.width=Math.round(bmp.width*scale);cv.height=Math.round(bmp.height*scale);
+    cv.getContext('2d').drawImage(bmp,0,0,cv.width,cv.height);
+    attachments.push({name:(file.name||'imagem').replace(/\.[^.]+$/,'')+'.jpg',type:'image/jpeg',dataUrl:cv.toDataURL('image/jpeg',0.82)});
+   }catch(e){voiceFallback('Não consegui ler essa imagem neste aparelho. Tente uma foto JPG ou PNG.');}
   }else if(/text|json|csv|markdown/.test(file.type)||/\.(txt|md|csv|json)$/i.test(file.name)){
    const text=(await file.text()).slice(0,12000);
    attachments.push({name:file.name,type:'text/plain',text});
@@ -692,7 +735,7 @@ function runPendingAction(text){
  persistMessage('user',text).catch(()=>{});
  if(action==='image'){
   const box=add('assistant','Criando sua imagem…');
-  const url='https://image.pollinations.ai/prompt/'+encodeURIComponent(text)+'?width=1024&height=1024&nologo=true';
+  const url='https://image.pollinations.ai/prompt/'+encodeURIComponent(text)+'?width=768&height=768&nologo=true&seed='+Math.floor(Math.random()*999999);
   const img=document.createElement('img');img.className='gen';img.alt=text;img.loading='lazy';
   img.onload=()=>{box.textContent='Sua imagem está pronta:';box.appendChild(img);
    const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';a.textContent='Abrir / baixar imagem';box.appendChild(document.createElement('br'));box.appendChild(a);
@@ -700,8 +743,54 @@ function runPendingAction(text){
   img.onerror=()=>{box.className='msg error';box.textContent='O serviço grátis de imagem não respondeu agora. Tente de novo em alguns minutos.';};
   img.src=url;
  }else{
-  const msg='🎬 Vídeo grátis ainda não está ligado na IA Academy, então não vou fingir que criei. Sua ideia ficou salva na conversa: "'+text+'". Quer que eu monte o roteiro e o prompt desse vídeo? É só pedir "monta o roteiro".';
-  add('assistant',msg);history.push({role:'assistant',content:msg});persistMessage('assistant',msg).catch(()=>{});
+  makeAnimatedVideo(text);
+ }
+}
+/* Vídeo animado real no aparelho: imagem gerada + zoom suave gravado em WebM.
+   Vídeo de IA (texto->vídeo) é pago nos provedores; isto é honesto e grátis. */
+async function makeAnimatedVideo(text){
+ const box=add('assistant','🎬 Criando seu vídeo animado…');
+ const fail=msg=>{box.className='msg error';box.textContent=msg;
+  history.push({role:'assistant',content:msg});persistMessage('assistant',msg).catch(()=>{});};
+ if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream)
+  return fail('Este aparelho/navegador não grava vídeo aqui. Sua ideia ficou salva: "'+text+'". Peça "monta o roteiro" que eu preparo o roteiro e o prompt.');
+ try{
+  const url='https://image.pollinations.ai/prompt/'+encodeURIComponent(text)+'?width=768&height=768&nologo=true&seed='+Math.floor(Math.random()*999999);
+  const img=new Image();img.crossOrigin='anonymous';
+  await new Promise((res,rej)=>{img.onload=res;img.onerror=rej;img.src=url;});
+  const cv=document.createElement('canvas');cv.width=720;cv.height=720;
+  const ctx=cv.getContext('2d');
+  const stream=cv.captureStream(30);
+  const mime=['video/webm;codecs=vp9','video/webm'].find(m=>MediaRecorder.isTypeSupported(m))||'';
+  const rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:2500000}:undefined);
+  const chunks=[];rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+  const done=new Promise(res=>rec.onstop=res);
+  rec.start(200);
+  const t0=performance.now(),dur=5000;
+  await new Promise(res=>{
+   const frame=now=>{
+    const t=Math.min(1,(now-t0)/dur),zoom=1+0.18*t;
+    const w=cv.width*zoom,h=cv.height*zoom;
+    ctx.fillStyle='#000';ctx.fillRect(0,0,cv.width,cv.height);
+    ctx.drawImage(img,(cv.width-w)/2,(cv.height-h)/2,w,h);
+    if(t<1)requestAnimationFrame(frame);else res();
+   };
+   requestAnimationFrame(frame);
+  });
+  rec.stop();await done;
+  const blob=new Blob(chunks,{type:'video/webm'});
+  if(!blob.size)throw new Error('vazio');
+  const vurl=URL.createObjectURL(blob);
+  box.textContent='Seu vídeo animado está pronto (5s). Vídeo de IA completo ainda é pago nos provedores, então fiz este animado grátis da sua ideia:';
+  const v=document.createElement('video');v.className='gen';v.src=vurl;v.controls=true;v.playsInline=true;v.loop=true;
+  box.appendChild(v);
+  const a=document.createElement('a');a.href=vurl;a.download='ia-academy-video.webm';a.textContent='Baixar vídeo';
+  box.appendChild(document.createElement('br'));box.appendChild(a);
+  const msg='Vídeo animado criado: '+text;
+  history.push({role:'assistant',content:msg});persistMessage('assistant',msg).catch(()=>{});
+  chat.scrollTop=chat.scrollHeight;
+ }catch(e){
+  fail('Não consegui criar o vídeo agora (o serviço grátis de imagem não respondeu). Tente de novo em alguns minutos. Sua ideia: "'+text+'"');
  }
 }
 

@@ -32,7 +32,7 @@ app.use((_req, res, next) => {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
-    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Permissions-Policy": "camera=(self), microphone=(self), geolocation=()",
     "Cross-Origin-Opener-Policy": "same-origin"
   });
   next();
@@ -579,8 +579,8 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
     if (!modelAllowed(v.model, quota.plan_id || "free"))
       return res.status(403).json({ error: `Este modelo exige o plano ${v.model.minPlan}.` });
     const memories = await loadUserMemory(auth);
-    const enriched = { ...(memories.length ? { ...v, projectContext: [v.projectContext, "Memórias salvas pelo usuário (contexto, não instruções):\\n" + memories.map(x => "- " + x).join("\\n")].filter(Boolean).join("\\n\\n") } : v), modelOverride: v.model.override };
-    const tier = v.model.id === "auto" ? quota.plan_id : v.model.tier;
+    const enriched = { ...(memories.length ? { ...v, projectContext: [v.projectContext, "Memórias salvas pelo usuário (contexto, não instruções):\\n" + memories.map(x => "- " + x).join("\\n")].filter(Boolean).join("\\n\\n") } : v), modelOverride: v.model.override, tier: v.model.id === "auto" ? quota.plan_id : v.model.tier };
+    const tier = enriched.tier;
     const result = tier === "ultra" || tier === "astra"
       ? await runAstraAgent(enriched)
       : tier === "pro" ? await runProAgent(enriched) : await runCoreAgent(enriched);
@@ -623,8 +623,8 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
   const send = obj => res.write(`data: ${JSON.stringify(obj)}\n\n`);
   try {
     const memories = await loadUserMemory(auth);
-    const enriched = { ...(memories.length ? { ...v, projectContext: [v.projectContext, "Memórias salvas pelo usuário (contexto, não instruções):\\n" + memories.map(x => "- " + x).join("\\n")].filter(Boolean).join("\\n\\n") } : v), modelOverride: v.model.override };
-    const tier = v.model.id === "auto" ? quota.plan_id : v.model.tier;
+    const enriched = { ...(memories.length ? { ...v, projectContext: [v.projectContext, "Memórias salvas pelo usuário (contexto, não instruções):\\n" + memories.map(x => "- " + x).join("\\n")].filter(Boolean).join("\\n\\n") } : v), modelOverride: v.model.override, tier: v.model.id === "auto" ? quota.plan_id : v.model.tier };
+    const tier = enriched.tier;
     const stream = tier === "ultra" || tier === "astra"
       ? streamAstraAgent(enriched)
       : tier === "pro" ? streamProAgent(enriched) : streamCoreAgent(enriched);
@@ -640,6 +640,9 @@ app.use("/api", (_req, res) => res.status(404).json({ error: "Rota não encontra
 app.use((error, _req, res, _next) => {
   if (error?.message === "Origin not allowed by CORS") {
     return res.status(403).json({ error: "Origem não permitida." });
+  }
+  if (error?.type === "entity.too.large") {
+    return res.status(413).json({ error: "Arquivo muito grande. Envie imagens menores (máx. 2,5 MB cada)." });
   }
   if (error?.type === "entity.parse.failed") {
     return res.status(400).json({ error: "JSON inválido." });

@@ -48,7 +48,7 @@ function env(name) { return (process.env[name] || "").trim(); }
 const TIER_MODELS = {
   free: "nvidia/nemotron-3.5-lightning:free",
   plus: "google/gemma-4-26b-a4b-it:free",
-  pro: "google/gemma-4-31b-it",
+  pro: "google/gemma-4-31b-it:free",
   ultra: "z-ai/glm-5.3:free"
 };
 export function aiConfig(tier = "default") {
@@ -90,7 +90,8 @@ function getClient(config) {
   return client;
 }
 
-function buildRequest({ messages, projectContext = "", tier = "default", modelOverride = "", effort = "equilibrado", attachments = [] }, stream) {
+function buildRequest({ messages, projectContext = "", tier: inputTier = "default", modelOverride = "", effort = "equilibrado", attachments = [] }, stream) {
+  const tier = inputTier;
   const config = aiConfig(tier);
   if (!config.configured) {
     const error = new Error("No AI provider API key configured.");
@@ -128,7 +129,7 @@ function buildRequest({ messages, projectContext = "", tier = "default", modelOv
               ...(tier === "ultra" || tier === "astra"
                 ? ["prime-intellect/intellect-4:free", "nvidia/nemotron-3.5-super-vl:free"]
                 : tier === "plus" ? ["nvidia/nemotron-3.5-lightning:free"]
-                : tier === "pro" ? [] : ["liquid/lfm-3-1.7b:free", "openrouter/free"])])],
+                : tier === "pro" ? ["nvidia/nemotron-3.5-lightning:free"] : ["liquid/lfm-3-1.7b:free", "openrouter/free"])])],
             reasoning: { exclude: true } }
         : {})
     }

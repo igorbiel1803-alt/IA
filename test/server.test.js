@@ -359,7 +359,7 @@ test("menu +: câmera/fotos/arquivos, criar imagem/vídeo honesto, plugins e pen
     assert.ok(html.includes(label), label);
   assert.match(html, /capture="environment"/);
   assert.match(html, /image\.pollinations\.ai\/prompt\//);
-  assert.match(html, /Vídeo grátis ainda não está ligado/);
+  assert.match(html, /makeAnimatedVideo/); assert.match(html, /MediaRecorder/); assert.match(html, /Vídeo de IA completo ainda é pago/);
   assert.match(html, /Pensar mais ligado/); assert.ok(html.includes("'profundo'"));
   const agent = await readFile(new URL("../server/agent.js", import.meta.url), "utf8");
   assert.match(agent, /image_url/); assert.match(agent, /nemotron-3\.5-super-vl:free/);
@@ -373,4 +373,26 @@ test("logo só nome IA Academy AI e princípios de IA boa no prompt", async () =
   const agent = await readFile(new URL("../server/agent.js", import.meta.url), "utf8");
   for (const trecho of ["áudio picado", "Diga a verdade", "sem enrolação", "paciência e respeito", "não ajude a prejudicar ninguém"])
     assert.ok(agent.includes(trecho), trecho);
+});
+
+test("correções 2026-12-28: microfone/câmera liberados, login sem CDN, tamanhos e anexo sem texto", async () => {
+  const { proc, base } = await startServer();
+  try {
+    const root = await fetch(base + "/");
+    assert.match(root.headers.get("permissions-policy") || "", /microphone=\(self\)/);
+    assert.match(root.headers.get("permissions-policy") || "", /camera=\(self\)/);
+    const html = await root.text();
+    assert.match(html, /src="\/supabase\.js"/);
+    assert.doesNotMatch(html, /cdn\.jsdelivr\.net/);
+    assert.equal((await fetch(base + "/supabase.js")).status, 200);
+    assert.doesNotMatch(html, /maxlength="12000" required/); // enviar só anexo funciona
+    assert.match(html, /createImageBitmap/); // foto grande/HEIC comprimida
+    assert.match(html, /plan-grid\{grid-template-columns:repeat\(4/);
+    assert.match(html, /overflow-x:hidden/);
+    const big = await fetch(base + "/api/chat", { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: [{ role: "user", content: "x".repeat(5000000) }] }) });
+    assert.equal(big.status, 413);
+    assert.match((await big.json()).error, /muito grande/);
+  } finally { proc.kill(); }
 });
