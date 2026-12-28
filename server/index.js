@@ -52,6 +52,7 @@ app.use((req, res, next) => cors({
 
 // Webhook precisa do corpo bruto para validar a assinatura HMAC do provedor.
 app.use("/api/payments/webhook", express.raw({ type: "*/*", limit: "1mb" }));
+app.use("/api/transcribe", express.json({ limit: "12mb" })); // áudio de fala longa nunca bloqueia
 app.use(express.json({ limit: "4mb" }));
 
 // Supabase public project settings. Publishable keys are designed for browser use;
@@ -707,7 +708,7 @@ app.post("/api/transcribe", voiceLimiter, async (req, res) => {
   const auth = await authenticateRequest(req).catch(() => null);
   if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
   const match = /^data:audio\/([a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i.exec(req.body?.audio || "");
-  if (!match || match[2].length > 6000000) return res.status(400).json({ error: "Áudio inválido ou muito grande." });
+  if (!match || match[2].length > 9000000) return res.status(400).json({ error: "Não consegui ouvir esse áudio. Fale de novo, pode ser frase longa." });
   const format = match[1].includes("mp4") || match[1].includes("m4a") ? "m4a" : match[1].includes("ogg") ? "ogg" : match[1].includes("wav") ? "wav" : "webm";
   const cleanText = t => String(t || "").replace(/<\|speaker:\d+\|>/g, " ").replace(/\[(laughter|risos|silence|silêncio)\]/gi, " ").replace(/\s+/g, " ").trim();
   // 1) Fish grátis no formato oficial JSON/base64 (multipart demorava/falhava no provedor).
