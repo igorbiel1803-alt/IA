@@ -341,7 +341,7 @@ test("design Igor: escuro branco/preto, logo grande, sem sugestões, microfone e
   new Script(html.split("<script>\n")[1].split("</script>")[0]);
   assert.match(html, /class="hero-logo"/); assert.match(html, /id="micBtn"/); assert.match(html, /id="callBtn"/);
   assert.match(html, /id="voiceCall"/); assert.match(html, /id="voiceMute"/); assert.match(html, /id="voiceEnd"/);
-  assert.match(html, /SpeechRecognition/); assert.doesNotMatch(html, /speechSynthesis/); assert.match(html, /voiceSelect/); assert.match(html, /lang='pt-BR'/);
+  assert.doesNotMatch(html, /SpeechRecognition|speechSynthesis/); assert.match(html, /MediaRecorder/); assert.match(html, /voiceSelect/);
   assert.match(html, /não suporta chamada de voz/);
   assert.doesNotMatch(html, /prompt-card|data-prompt="Ajude|Criar roteiro de vídeo/);
   assert.doesNotMatch(html, /#9b7cff|#6b8cff|#4da3ff/i);
@@ -456,7 +456,7 @@ test("ligação rápida: STT JSON, TTS paralelo, fala por frase em streaming", a
     assert.ok(index.includes(trecho), trecho);
   assert.doesNotMatch(index, /fish-audio\/s3-pro|heygen-voice/); // sem corrida de vozes: só Edge escolhida
   assert.doesNotMatch(index, /speed: 1\.05/);
-  for (const trecho of ["WAV 16k sempre", "recognizeOnce", "rms>0.008", "ctl.abort(),9000"])
+  for (const trecho of ["WAV 16k sempre", "transcribeBlob", "rms>0.008", "ctl.abort(),9000"])
     assert.ok(html.includes(trecho), trecho);
 });
 
@@ -501,7 +501,7 @@ test("velocidade radical: corrida modelos gratis (inclui plano Gratis), cache co
     assert.ok(agent.includes(trecho), trecho);
   for (const trecho of ["/api/voice/warm", "quotaPromise", "raceModels: true", "freeRace: true"])
     assert.ok(index.includes(trecho), trecho);
-  for (const trecho of ["listenContinuousSR", "interimResults=true", "warmVoice", "ctl.abort(),9000", "history.slice(-4)"])
+  for (const trecho of ["callListenSeq", "recordSpeech", "warmVoice", "ctl.abort(),9000", "history.slice(-4)"])
     assert.ok(html.includes(trecho), trecho);
   const { proc, base } = await startServer();
   try {
@@ -525,7 +525,8 @@ test("fala errada/picada: alternativas SR, correcao nomes, intencao no prompt", 
   const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
   const index = await readFile(new URL("../server/index.js", import.meta.url), "utf8");
   const agent = await readFile(new URL("../server/agent.js", import.meta.url), "utf8");
-  for (const trecho of ["fixHeard", "bestAlt", "maxAlternatives=3", "continuous=true"]) assert.ok(html.includes(trecho), trecho);
+  for (const trecho of ["fixHeard", "transcribeBlob", "recordSpeech"]) assert.ok(html.includes(trecho), trecho);
+  assert.doesNotMatch(html, /SpeechRecognition|speechSynthesis/);
   for (const trecho of ["garbledSpeech: true", "fala informal e picada", "IA Academy AI, ChatGPT"]) assert.ok(index.includes(trecho), trecho);
   for (const trecho of ["fala errada", "NUNCA culpe a pessoa", "4500"]) assert.ok(agent.includes(trecho), trecho);
 });
@@ -626,9 +627,9 @@ test("chamada ponta a ponta: ouvir transcrever responder falar, sem travar no te
   const fs = await import("node:fs");
   const html = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
   const index = fs.readFileSync(new URL("../server/index.js", import.meta.url), "utf8");
-  for (const trecho of ["listenContinuousSR","recordSpeech","transcribeBlob","voiceTurn","queueSentences","speakReply","fetchTts","watchdog: nunca travar a chamada","microfone sob demanda","Ouvi, mas não entendi o áudio","Voz não saiu agora"])
+  for (const trecho of ["callListenSeq","recordSpeech","transcribeBlob","voiceTurn","queueSentences","speakReply","fetchTts","watchdog: nunca travar a chamada","microfone sob demanda","Ouvi, mas não entendi o áudio","Voz não saiu agora"])
     assert.ok(html.includes(trecho), trecho);
-  assert.doesNotMatch(html, /return recognizeOnce\(\)/);
+  assert.doesNotMatch(html, /SpeechRecognition|speechSynthesis/); // sem beep nem voz do Google
   for (const trecho of ["edgeOnce","mesma voz texto puro","edge-tts-only","pregenerateGreetings"])
     assert.ok(index.includes(trecho), trecho);
   const { knowledgeReply } = await import("../server/agent.js");
@@ -696,5 +697,7 @@ test("melhor voz gratis e limite com novo chat", async () => {
   assert.match(html, /showLimitNewChat/); assert.match(html, /Abrir novo chat/);
   assert.match(html, /speechChunksRest/); // primeira frase curta, fala comeca cedo
   assert.match(html, /streamErr\.code==='LIMIT_REACHED'/); // nao repete pedido no limite
-  assert.doesNotMatch(html, /speechSynthesis/); // sem voz do Google na IA Academy
+  assert.doesNotMatch(html, /SpeechRecognition|speechSynthesis/); // sem reconhecimento nem voz do Google na IA Academy
+  assert.match(html, /callListenSeq/); // novo chat nao trava a chamada
+  assert.match(index, /micNoGoogle: true/);
 });
