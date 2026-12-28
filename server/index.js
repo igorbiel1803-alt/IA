@@ -530,7 +530,7 @@ app.get("/api/health", (_req, res) => {
 
 
 function validateChat(body) {
-  const { messages, projectContext = "", modelId = "auto", effort = "equilibrado" } = body ?? {};
+  const { messages, projectContext = "", modelId = "auto", effort = "equilibrado", voice = false } = body ?? {};
   if (!Array.isArray(messages) || messages.length === 0 || messages.length > 30)
     return { status: 400, error: "Envie entre 1 e 30 mensagens." };
   const valid = messages.every(m => m && ["user","assistant"].includes(m.role) &&
@@ -548,7 +548,7 @@ function validateChat(body) {
       return { status: 400, error: "Imagem inválida ou muito grande (máx. 2,5 MB)." };
     attachments.push({ name: String(a.name || "imagem").slice(0, 120), dataUrl: a.dataUrl });
   }
-  return { messages: messages.slice(-12), projectContext, attachments, model, effort: ["rapido","equilibrado","profundo"].includes(effort) ? effort : "equilibrado" };
+  return { messages: messages.slice(-12), projectContext, attachments, model, voice: voice === true, effort: voice === true ? "rapido" : (["rapido","equilibrado","profundo"].includes(effort) ? effort : "equilibrado") };
 }
 function aiError(error) {
   console.error("AI request failed:", error?.code || error?.status || error?.message || "unknown");

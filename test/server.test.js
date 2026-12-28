@@ -396,3 +396,19 @@ test("correções 2026-12-28: microfone/câmera liberados, login sem CDN, tamanh
     assert.match((await big.json()).error, /muito grande/);
   } finally { proc.kill(); }
 });
+
+test("voz natural pt-BR e resposta curta estilo direto", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { Script } = await import("node:vm");
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  new Script(html.split("<script>\n")[1].split("</script>")[0]);
+  for (const trecho of ["pickVoice", "google", "natural|neural", "cleanSpeechText", "speechChunks", "stopSpeaking", "u.rate=1", "u.pitch=1", "voice:true", "lastSpoken"])
+    assert.ok(html.includes(trecho), trecho);
+  assert.match(html, /O código está na tela/);
+  assert.match(html, /O link está na tela/);
+  const agent = await readFile(new URL("../server/agent.js", import.meta.url), "utf8");
+  for (const trecho of ["resposta primeiro, curta e clara", "sem aberturas", "Uma decisão por vez", "Modo chamada de voz", "no máximo 2 frases curtas", "temperature: effort"])
+    assert.ok(agent.includes(trecho), trecho);
+  const index = await readFile(new URL("../server/index.js", import.meta.url), "utf8");
+  assert.match(index, /voice: voice === true/);
+});
