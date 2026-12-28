@@ -599,7 +599,7 @@ app.get("/api/health", (_req, res) => {
     paymentProvider: "mercado_pago",
     manualPix: true,
     naturalVoice: true,
-    voiceProvider: "edge-tts+fish-free", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:liquid+nemotron-lightning+openrouter-free", voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true
+    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, defaultVoice: "francisca", voiceProsody: "pausas-naturais-rate-0.96", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:liquid+nemotron-lightning+openrouter-free", voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true
   });
 });
 
@@ -729,8 +729,8 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
 });
 
 
-// Voz natural (sem voz do Google): TTS grátis do OpenRouter com a mesma chave
-// já configurada no Render. Sem chave/falha -> 503 e a tela usa a voz do aparelho.
+// Voz natural: SOMENTE Edge TTS na voz escolhida (Francisca padrão).
+// Sem corrida Fish/HeyGen: quem vencia mudava o timbre e soava artificial.
 const ttsCache = new Map();
 const voiceLimiter = rateLimit({
   windowMs: 60 * 1000, limit: 40, standardHeaders: "draft-7", legacyHeaders: false,
@@ -750,13 +750,29 @@ async function openRouterAudio(pathname, options, timeoutMs = 12000) {
 }
 const EDGE_VOICES = { francisca: "pt-BR-FranciscaNeural", antonio: "pt-BR-AntonioNeural", thalita: "pt-BR-ThalitaNeural" };
 function validVoice(v) { return EDGE_VOICES[v] ? v : "francisca"; }
+const EDGE_PROSODY = {
+  francisca: { rate: 0.96, pitch: "+1Hz", volume: 100 },
+  antonio: { rate: 0.97, pitch: "-1Hz", volume: 100 },
+  thalita: { rate: 0.96, pitch: "+1Hz", volume: 100 }
+};
+// Pausas naturais: respira na vírgula e entre frases, sem cortar a prosódia.
+function naturalSsml(text) {
+  let t = String(text || "").replace(/\s+/g, " ").trim();
+  if (t && !/[.!?…]$/.test(t)) t += ".";
+  const esc = t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return esc
+    .replace(/([,;])\s+/g, '$1<break time="140ms"/> ')
+    .replace(/(:)\s+/g, '$1<break time="180ms"/> ')
+    .replace(/([.!?…])\s+(?=[A-ZÀ-Ú0-9"“])/g, '$1<break time="280ms"/> ');
+}
 async function edgeTts(text, voice = "francisca") {
+  voice = validVoice(voice);
   const { MsEdgeTTS, OUTPUT_FORMAT } = await import("msedge-tts");
-  const tts = new MsEdgeTTS({ connectionTimeoutMs: 3000 });
-  const voiceName = EDGE_VOICES[validVoice(voice)];
-  await tts.setMetadata(process.env.EDGE_TTS_VOICE || voiceName,
-    OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
-  const { audioStream } = tts.toStream(text);
+  const tts = new MsEdgeTTS({ connectionTimeoutMs: 3000, synthesisTimeoutMs: 9000 });
+  const voiceName = EDGE_VOICES[voice];
+  await tts.setMetadata(voiceName,
+    OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
+  const { audioStream } = tts.toStream(naturalSsml(text), EDGE_PROSODY[voice]);
   const chunks = [];
   await Promise.race([
     (async () => { for await (const c of audioStream) chunks.push(c); })(),
@@ -768,40 +784,34 @@ async function edgeTts(text, voice = "francisca") {
 }
 async function synthesizeTts(text, voice = "francisca") {
   voice = validVoice(voice);
-  const cacheKey = crypto.createHash("sha256").update(voice + ":" + text).digest("hex");
+  const clean = String(text || "").replace(/\s+/g, " ").trim();
+  // Cache por voz + frase (versão da prosódia no nome: mudou a voz, não reaproveita áudio velho).
+  const cacheKey = crypto.createHash("sha256").update("edge-natural-v2:" + voice + ":" + clean).digest("hex");
   const cached = ttsCache.get(cacheKey);
-  if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached;
-  // Corrida real: Edge TTS pt-BR (sem chave) x Fish grátis x HeyGen grátis.
-  const attempts = [
-    () => edgeTts(text, voice),
-    async () => {
-      const r = await openRouterAudio("/audio/speech", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: process.env.TTS_MODEL || "fish-audio/s3-pro:free", input: text, voice: "", response_format: "mp3" })
-      }, 4000);
-      const type = r.headers.get("content-type") || "";
-      const buf = Buffer.from(await r.arrayBuffer());
-      if (!r.ok || !type.startsWith("audio/") || buf.length < 500)
-        throw new Error("fish tts " + r.status + " " + buf.toString("utf8", 0, 160));
-      return { buf, type, model: "fish-audio/s3-pro:free" };
-    },
-    async () => {
-      const r = await openRouterAudio("/audio/speech", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: "heygen/heygen-voice-1-turbo:free", input: text, voice: "nadine", response_format: "mp3" })
-      }, 4000);
-      const type = r.headers.get("content-type") || "";
-      const buf = Buffer.from(await r.arrayBuffer());
-      if (!r.ok || !type.startsWith("audio/") || buf.length < 500)
-        throw new Error("heygen tts " + r.status + " " + buf.toString("utf8", 0, 160));
-      return { buf, type, model: "heygen/heygen-voice-1-turbo:free" };
-    }
-  ];
-  const winner = await Promise.any(attempts.map(fn => fn()));
-  if (ttsCache.size >= 50) ttsCache.delete(ttsCache.keys().next().value);
+  if (cached && Date.now() - cached.at < 60 * 60 * 1000) return cached;
+  // Só a voz Edge escolhida. Se falhar, tenta de novo NA MESMA voz — nunca
+  // troca pra Fish/HeyGen/Google, que era o que deixava a voz artificial.
+  let winner;
+  try { winner = await edgeTts(clean, voice); }
+  catch (e1) {
+    console.error("Edge TTS falhou, repetindo mesma voz:", voice, e1?.message);
+    winner = await edgeTts(clean, voice);
+  }
+  if (ttsCache.size >= 80) ttsCache.delete(ttsCache.keys().next().value);
   const entry = { buf: winner.buf, type: winner.type, model: winner.model, at: Date.now() };
   ttsCache.set(cacheKey, entry);
   return entry;
+}
+// Saudações pré-geradas na voz escolhida: resposta comum sai do cache, sem esperar rede.
+const GREETING_PHRASES = ["Oi! Pode falar.", "Tudo bem também! E você?", "Oi, Igor. Minha voz está funcionando.",
+  "Bom dia! Como posso ajudar?", "Boa tarde! Como posso ajudar?", "Boa noite! Como posso ajudar?",
+  "De nada!", "Estou bem! Como posso ajudar?"];
+let greetingWarmBusy = false;
+async function pregenerateGreetings(voice = "francisca") {
+  if (greetingWarmBusy) return;
+  greetingWarmBusy = true;
+  try { for (const phrase of GREETING_PHRASES) await synthesizeTts(phrase, voice).catch(() => {}); }
+  finally { greetingWarmBusy = false; }
 }
 app.post("/api/tts", voiceLimiter, async (req, res) => {
   const auth = await authenticateRequest(req).catch(() => null);
@@ -813,7 +823,7 @@ app.post("/api/tts", voiceLimiter, async (req, res) => {
     res.set({ "Content-Type": winner.type, "Cache-Control": "private, max-age=600", "X-Voice-Model": winner.model || "cache" });
     return res.send(winner.buf);
   } catch (e) {
-    console.error("TTS corrida falhou:", e?.errors?.map(x => x.message).join(" | ") || e?.message);
+    console.error("TTS Edge falhou:", e?.errors?.map(x => x.message).join(" | ") || e?.message);
   }
   return res.status(503).json({ error: "Voz natural indisponível agora." });
 });
@@ -829,15 +839,14 @@ app.get("/api/tts/test", voiceLimiter, async (_req, res) => {
   }
 });
 
-// Pré-aquecimento: acorda Render, TLS do OpenRouter e cache de voz ao abrir a chamada.
+// Pré-aquecimento: acorda Render e pré-gera saudações na voz escolhida ao abrir a chamada.
 app.post("/api/voice/warm", voiceLimiter, async (req, res) => {
   const auth = await authenticateRequest(req).catch(() => null);
   if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
-  res.json({ warm: true });
+  const voice = validVoice(req.body?.voice);
+  res.json({ warm: true, voice });
   fetch("https://openrouter.ai/api/v1/models", { method: "GET" }).catch(() => {});
-  const phrase = "Oi, pode falar.";
-  const key = crypto.createHash("sha256").update("francisca:" + phrase).digest("hex");
-  if (!ttsCache.has(key)) edgeTts(phrase).then(w => ttsCache.set(key, { buf: w.buf, type: w.type, at: Date.now() })).catch(() => {});
+  pregenerateGreetings(voice).catch(() => {});
 });
 
 // Transcrição sem beep: a tela grava com MediaRecorder (sem o reconhecimento
@@ -903,4 +912,5 @@ app.use((error, _req, res, _next) => {
 
 app.listen(port, () => {
   console.log(`IA Academy AI Core listening on port ${port} (aiConfigured=${aiConfig().configured}, provider=${aiConfig().provider})`);
+  if (process.env.NODE_ENV !== "test") pregenerateGreetings("francisca").catch(() => {});
 });

@@ -804,7 +804,7 @@ micBtn.onclick=async()=>{
  dictating=false;micBtn.classList.remove('listening');input.focus();
 };
 let activeRecog=null;
-function warmVoice(){if(!authSession)return;authHeaders().then(h=>fetch('/api/voice/warm',{method:'POST',headers:h,body:'{}'})).catch(()=>{});fetch('/api/health',{cache:'no-store'}).catch(()=>{});}
+function warmVoice(){if(!authSession)return;authHeaders().then(h=>fetch('/api/voice/warm',{method:'POST',headers:h,body:JSON.stringify({voice:chosenVoice()})})).catch(()=>{});fetch('/api/health',{cache:'no-store'}).catch(()=>{});}
 /* Reconhecimento contínuo com parcial: mostra enquanto fala e envia ao fechar a frase. */
 function listenContinuousSR(onPartial){
  return new Promise((resolve,reject)=>{
@@ -856,12 +856,12 @@ function cleanSpeechText(text){
 }
 function speechChunks(text){
  const clean=cleanSpeechText(text);
- if(clean.length>90){const cut=Math.max(clean.lastIndexOf(' ',90),40);return [clean.slice(0,cut).trim(),...speechChunks(clean.slice(cut).trim())];}
+ /* Frase inteira por vez: cortar no meio quebrava a prosódia e soava robô. */
  const sentences=clean.match(/[^.!?…]+[.!?…]?/g)||[];
  const chunks=[];let cur='';
  for(const raw of sentences){const part=raw.trim();if(!part)continue;
   if(part.length>180){if(cur)chunks.push(cur);cur='';
-   for(let i=0;i<part.length;i+=170)chunks.push(part.slice(i,i+170));continue;}
+   let rest=part;while(rest.length>180){let cut=rest.lastIndexOf(', ',180);if(cut<80)cut=rest.lastIndexOf(' ',180);if(cut<40)cut=180;chunks.push(rest.slice(0,cut+1).trim());rest=rest.slice(cut+1).trim();}if(rest)cur=rest;continue;}
   if(cur&&cur.length+part.length>180){chunks.push(cur);cur=part;}else cur=cur?cur+' '+part:part;}
  if(cur)chunks.push(cur);
  return chunks;

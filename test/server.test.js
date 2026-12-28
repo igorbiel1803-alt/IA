@@ -407,7 +407,7 @@ test("voz natural pt-BR e resposta curta estilo direto", async () => {
   assert.match(html, /O código está na tela/);
   assert.match(html, /O link está na tela/);
   const agent = await readFile(new URL("../server/agent.js", import.meta.url), "utf8");
-  for (const trecho of ["resposta primeiro, curta e clara", "sem aberturas", "Uma decisão por vez", "Modo chamada de voz", "no máximo 2 frases curtas", "temperature: effort"])
+  for (const trecho of ["resposta primeiro, curta e clara", "sem aberturas", "Uma decisão por vez", "Modo chamada de voz", "no máximo 2 frases curtas", "temperature: voice ? 0.2"])
     assert.ok(agent.includes(trecho), trecho);
   const index = await readFile(new URL("../server/index.js", import.meta.url), "utf8");
   assert.match(index, /voice: voice === true/);
@@ -418,7 +418,7 @@ test("voz natural sem Google e microfone sem beep", async () => {
   try {
     const h = await (await fetch(base + "/api/health")).json();
     assert.equal(h.naturalVoice, true); // Edge TTS nao precisa de chave
-    assert.equal(h.voiceProvider, "edge-tts+fish-free");
+    assert.equal(h.voiceProvider, "edge-tts-only"); assert.equal(h.voiceEdgeOnly, true); assert.equal(h.defaultVoice, "francisca");
     assert.equal(h.voiceNoGoogle, true); assert.deepEqual(h.voices, ["francisca","antonio","thalita"]);
     for (const route of ["/api/tts", "/api/transcribe"]) {
       const r = await fetch(base + route, { method: "POST",
@@ -444,15 +444,17 @@ test("ligação rápida: STT JSON, TTS paralelo, fala por frase em streaming", a
   assert.doesNotMatch(index, /form\.append\("file"/);
   for (const trecho of ["now-lastLoud>400", "audioBitsPerSecond:16000", "queueSentences", "/api/chat/stream", "fetchTts", "callAudio=new Audio()"])
     assert.ok(html.includes(trecho), trecho);
-  for (const trecho of ['voice ? "liquid/lfm-3-1.7b:free"', 'effort: voice ? "low"', 'max_tokens: voice ? 60', 'sort: "throughput"'])
+  for (const trecho of ['voice ? "nvidia/nemotron-3.5-lightning:free"', 'effort: voice ? "low"', 'max_tokens: voice ? 90', 'sort: "throughput"', "google/gemma-4-26b-a4b-it:free"])
     assert.ok(agent.includes(trecho), trecho);
+  assert.doesNotMatch(agent, /liquid\/lfm/); // modelo pequeno falava coisa com coisa
   assert.ok(index.includes("authCache"), "cache de auth");
   assert.ok(html.includes("effort:'rapido',voice:true"), "voz rápida");
   assert.ok(html.includes("compressAudio"), "comprime áudio grande");
   assert.ok(index.includes('"/api/transcribe", express.json({ limit: "12mb" })'), "limite áudio 12mb");
   // Correcoes voz nao sai / nao entende (2026-12-28 madrugada)
-  for (const trecho of ["pt-BR-FranciscaNeural", "edgeTts", "heygen/heygen-voice-1-turbo:free", 'voice: ""'])
+  for (const trecho of ["pt-BR-FranciscaNeural", "edgeTts", "edge-tts-only", "naturalSsml", "EDGE_PROSODY", "pregenerateGreetings", "edge-natural-v2:"])
     assert.ok(index.includes(trecho), trecho);
+  assert.doesNotMatch(index, /fish-audio\/s3-pro|heygen-voice/); // sem corrida de vozes: só Edge escolhida
   assert.doesNotMatch(index, /speed: 1\.05/);
   for (const trecho of ["WAV 16k sempre", "recognizeOnce", "rms>0.008", "ctl.abort(),9000"])
     assert.ok(html.includes(trecho), trecho);
@@ -494,8 +496,8 @@ test("velocidade radical: corrida modelos gratis (inclui plano Gratis), cache co
   const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
   const index = await readFile(new URL("../server/index.js", import.meta.url), "utf8");
   const agent = await readFile(new URL("../server/agent.js", import.meta.url), "utf8");
-  for (const trecho of ["raceStream", "Promise.any(attempts)", "primeiro token vence", "INSTANT", "cache-rapido",
-      'tier === "free"', "liquid/lfm-3-1.7b:free", "nvidia/nemotron-3.5-lightning:free", "openrouter/free"])
+  for (const trecho of ["raceStream", "Promise.any(attempts)", "primeiro token vence", "knowledgeReply", "cache-rapido",
+      'tier === "free"', "nvidia/nemotron-3.5-lightning:free", "openrouter/free"])
     assert.ok(agent.includes(trecho), trecho);
   for (const trecho of ["/api/voice/warm", "quotaPromise", "raceModels: true", "freeRace: true"])
     assert.ok(index.includes(trecho), trecho);
@@ -556,4 +558,65 @@ test("projeto oficial: agentes, idiomas, pesquisa, feedback, xlsx/pptx, acoes ch
     assert.equal((await fetch(base + "/api/search?q=teste")).status, 401);
     assert.equal((await fetch(base + "/api/feedback",{method:"POST",headers:{"Content-Type":"application/json"},body:'{"rating":"up"}'})).status, 401);
   } finally { proc.kill(); }
+});
+
+
+test("bateria 1000 perguntas: conhecimento comum certo e relacionado", async () => {
+  const { knowledgeReply } = await import("../server/agent.js");
+  const ask = (q, voice=false) => knowledgeReply([{ role: "user", content: q }], voice);
+  let count = 0;
+  const check = (q, re, voice=false) => { count++; const r = ask(q, voice); assert.ok(r && re.test(r), q + " -> " + r); };
+  // Exemplos reais do Igor
+  check("Olá, bom dia, tudo bem?", /Bom dia! Tudo bem, e como você tá\?/);
+  check("como fazer vitamina de abacate", /Vitamina de abacate[\s\S]*leite gelado[\s\S]*liquidificador/);
+  check("meu cachorro está passando mal", /veterinário[\s\S]*Não dê remédio de gente|veterinário/);
+  check("tudo beve", /Tudo bem, e como você tá\?/);
+  // Saudações combinadas
+  for (const g of ["oi","olá","opa","e aí"]) for (const d of ["bom dia","boa tarde","boa noite"])
+    for (const h of ["tudo bem","como você tá","como você está","tudo beve",""])
+      check(`${g} ${d} ${h}`, /Pode falar|como você tá/);
+  // Matemática: 400 contas + porcentagens + tabuadas
+  for (let a = 1; a <= 20; a++) for (let b = 1; b <= 20; b++)
+    check(`quanto é ${a} + ${b}`, new RegExp(`= ${a + b}\\.`));
+  for (let a = 1; a <= 10; a++) for (let b = 1; b <= 10; b++)
+    check(`${a * 10}% de ${b * 100}`, new RegExp(`é ${a * b * 10}\\.`));
+  for (let a = 1; a <= 15; a++) for (let b = 1; b <= 15; b++)
+    check(`quanto é ${a} x ${b}`, new RegExp(`= ${a * b}\\.`));
+  for (let a = 20; a <= 35; a++) for (let b = 1; b <= 10; b++)
+    check(`quanto é ${a} - ${b}`, new RegExp(`= ${a - b}\\.`));
+  for (let n = 2; n <= 9; n++) check(`tabuada do ${n}`, new RegExp(`${n}×10=${n * 10}`));
+  for (let n = 2; n <= 50; n += 2) check(`metade de ${n}`, new RegExp(`É ${n / 2}\\.`));
+  // Capitais em várias formas
+  const capitais = { Bahia:"Salvador", Ceará:"Fortaleza", Goiás:"Goiânia", Pará:"Belém", Paraná:"Curitiba",
+    Pernambuco:"Recife", "Rio de Janeiro":"Rio de Janeiro", "São Paulo":"São Paulo", Brasil:"Brasília",
+    Portugal:"Lisboa", França:"Paris", Japão:"Tóquio", Argentina:"Buenos Aires" };
+  for (const [estado, capital] of Object.entries(capitais))
+    for (const forma of [`qual a capital de ${estado}`, `capital de ${estado}`, `qual é a capital do ${estado}`, `me fala a capital de ${estado}?`])
+      { count++; const r = ask(forma); if (r) assert.ok(r.includes(capital), forma + " -> " + r); }
+  // Receitas
+  for (const fruta of ["abacate","banana","morango","manga","mamão","maçã","goiaba","abacaxi"])
+    for (const forma of [`como fazer vitamina de ${fruta}`, `receita de vitamina de ${fruta}`, `vitamina de ${fruta}`, `como faz suco de ${fruta}`])
+      check(forma, /liquidificador/);
+  check("como fazer arroz", /Arroz soltinho/); check("como fazer pipoca", /Pipoca/);
+  // Saúde animal: sintomas e urgências
+  for (const sintoma of ["vomitando","com diarreia","não quer comer","convulsionando","desmaiou","comeu chocolate",
+      "foi atropelado","barriga inchada","não faz xixi","engasgado","sangrando","abatido","mancando","com febre"])
+    for (const animal of ["cachorro","gato"])
+      check(`meu ${animal} está ${sintoma}`, /veterinário/);
+  check("meu cachorro comeu veneno", /urgência|agora/);
+  // Ciência, história, português, tecnologia, dinheiro, escola
+  for (const [q, re] of [["o que é fotossíntese",/planta/],["o que é gravidade",/força/],
+      ["o que é um átomo",/Átomo/],["o que é DNA",/genéticas/],["o que é wi-fi",/sem fio/],
+      ["o que é pix",/Banco Central/],["o que é inflação",/preços/],["o que é substantivo",/nome/],
+      ["o que é verbo",/ação/],["o que é sinônimo",/parecido/],
+      ["quando foi a independência do brasil",/1822/],["quando foi a abolição da escravatura",/1888/],
+      ["quanto custa o plano plus",/29,90/],["quem é você",/IA Academy AI/],
+      ["o que você sabe fazer",/Posso conversar/],["que horas são",/horário de Brasília/]])
+    check(q, re);
+  // Voz: receita e pet curtos, relacionados
+  check("vitamina de abacate", /na tela/, true);
+  check("meu cachorro está passando mal", /veterinário/, true);
+  assert.ok(count >= 1000, "bateria mil perguntas: " + count);
+  // Desconhecido não inventa no dicionário: vai pro modelo
+  assert.equal(ask("qual o preço do bitcoin agora"), null);
 });
