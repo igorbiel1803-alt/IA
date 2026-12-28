@@ -159,7 +159,10 @@ async function consumeChatQuota(auth) {
   return Array.isArray(rows) ? rows[0] : rows;
 }
 
+let plansCache = null;
 app.get("/api/plans", async (_req, res) => {
+  res.set("Cache-Control", "public, max-age=60");
+  if (plansCache && plansCache.exp > Date.now()) return res.json({ plans: plansCache.plans });
   try {
     const response = await fetch(`${SUPABASE_URL}/rest/v1/plan_catalog?select=id,display_name,price_brl_cents,daily_message_limit,model_id,active&active=eq.true&order=price_brl_cents.asc`, {
       headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}` }
@@ -171,6 +174,7 @@ app.get("/api/plans", async (_req, res) => {
       const local = PLAN_CATALOG.find(x => x.id === dbPlan.id);
       return local ? { ...dbPlan, price_brl_cents: local.price_brl_cents, daily_message_limit: local.daily_message_limit, model_id: local.model_id } : dbPlan;
     });
+    plansCache = { plans: merged, exp: Date.now() + 5 * 60 * 1000 };
     res.json({ plans: merged });
   } catch { res.json({ plans: PLAN_CATALOG, source: "catalogo-local" }); }
 });
@@ -263,6 +267,7 @@ app.delete("/api/memories/:id", async (req, res) => {
 
 
 app.get("/api/models", (_req, res) => {
+  res.set("Cache-Control", "public, max-age=300");
   res.json({ models: MODEL_CATALOG.map(({ id, label, description, minPlan }) => ({ id, label, description, minPlan })) });
 });
 
@@ -799,8 +804,11 @@ app.post("/api/transcribe", voiceLimiter, async (req, res) => {
   return res.status(503).json({ error: "Não consegui transcrever agora. Tente de novo." });
 });
 
-app.use(express.static(publicDir));
+app.use(express.static(publicDir, { maxAge: "1h", setHeaders(res, filePath) {
+  if (filePath.endsWith("index.html")) res.setHeader("Cache-Control", "no-cache");
+} }));
 app.use("/api", (_req, res) => res.status(404).json({ error: "Rota não encontrada." }));
+app.use((_req, res) => res.status(404).json({ error: "Página não encontrada." }));
 app.use((error, _req, res, _next) => {
   if (error?.message === "Origin not allowed by CORS") {
     return res.status(403).json({ error: "Origem não permitida." });

@@ -519,3 +519,11 @@ test("fala errada/picada: alternativas SR, correcao nomes, intencao no prompt", 
   for (const trecho of ["garbledSpeech: true", "fala informal e picada", "IA Academy AI, ChatGPT"]) assert.ok(index.includes(trecho), trecho);
   for (const trecho of ["fala errada", "sem pedir para repetir", "4500"]) assert.ok(agent.includes(trecho), trecho);
 });
+
+test("cache velocidade: planos/modelos e estatico", async () => {
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("../server/index.js", import.meta.url), "utf8");
+  assert.match(src, /plansCache/);
+  assert.match(src, /max-age=300/);
+  assert.match(src, /Página não encontrada/);
+});
