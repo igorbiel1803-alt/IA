@@ -452,7 +452,7 @@ test("ligação rápida: STT JSON, TTS paralelo, fala por frase em streaming", a
   assert.ok(html.includes("compressAudio"), "comprime áudio grande");
   assert.ok(index.includes('"/api/transcribe", express.json({ limit: "12mb" })'), "limite áudio 12mb");
   // Correcoes voz nao sai / nao entende (2026-12-28 madrugada)
-  for (const trecho of ["pt-BR-FranciscaNeural", "edgeTts", "edge-tts-only", "naturalSsml", "EDGE_PROSODY", "pregenerateGreetings", "edge-natural-v2:"])
+  for (const trecho of ["pt-BR-FranciscaNeural", "edgeTts", "edge-tts-only", "naturalSsml", "EDGE_PROSODY", "pregenerateGreetings", "edge-natural-v3-fast:"])
     assert.ok(index.includes(trecho), trecho);
   assert.doesNotMatch(index, /fish-audio\/s3-pro|heygen-voice/); // sem corrida de vozes: só Edge escolhida
   assert.doesNotMatch(index, /speed: 1\.05/);
@@ -684,4 +684,17 @@ test("texto rapido: paralelo, cache e sem retry duplicado", async () => {
   assert.match(agent, /reserva: um modelo só/); assert.match(agent, /Corrida escalonada/); // corrida falhou nao repete pedido inteiro
   assert.match(html, /warmText/); // pre-aquece ao digitar
   assert.doesNotMatch(html, /await persistMessage\('assistant',reply\)/); // salvar nao trava envio
+});
+
+test("melhor voz gratis e limite com novo chat", async () => {
+  const fs = await import("node:fs");
+  const html = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  const index = fs.readFileSync(new URL("../server/index.js", import.meta.url), "utf8");
+  assert.match(index, /bestFreeVoice: "edge-neural-ptbr"/);
+  assert.match(index, /code: "LIMIT_REACHED", newChat: true/);
+  assert.match(index, /knowledgeReply\(v\.messages, v\.voice\)/); // conhecimento sem gastar cota
+  assert.match(html, /showLimitNewChat/); assert.match(html, /Abrir novo chat/);
+  assert.match(html, /speechChunksRest/); // primeira frase curta, fala comeca cedo
+  assert.match(html, /streamErr\.code==='LIMIT_REACHED'/); // nao repete pedido no limite
+  assert.doesNotMatch(html, /speechSynthesis/); // sem voz do Google na IA Academy
 });

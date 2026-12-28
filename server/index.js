@@ -598,7 +598,7 @@ app.get("/api/health", (_req, res) => {
     paymentProvider: "mercado_pago",
     manualPix: true,
     naturalVoice: true,
-    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, defaultVoice: "francisca", voiceProsody: "pausas-naturais-rate-0.96", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true
+    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "pausas-naturais-rate-0.96", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true
   });
 });
 
@@ -635,7 +635,7 @@ function aiError(error) {
   if (error?.code === "AI_NOT_CONFIGURED") return { status: 503, error: "O núcleo de IA ainda não foi configurado no servidor." };
   if (error?.code === "ASTRA_NOT_CONFIGURED") return { status: 503, error: "O Academy Astra ainda não foi configurado no servidor." };
   if (error?.status === 401 || error?.status === 403) return { status: 502, error: `A chave do provedor (${label}) foi recusada. Verifique a variável de ambiente no Render.` };
-  if (error?.status === 429) return { status: 502, error: `Limite grátis do provedor (${label}) atingido por agora. Aguarde alguns minutos e tente de novo.` };
+  if (error?.status === 429) return { status: 429, code: "LIMIT_REACHED", newChat: true, error: `Limite grátis atingido por agora. Abra um novo chat: perguntas comuns continuam pelo conhecimento rápido, e o modelo volta quando o provedor liberar.` };
   if (error?.status === 404) return { status: 502, error: `Modelo não encontrado no provedor (${label}). Verifique a variável de modelo no Render.` };
   return { status: 500, error: "Não foi possível processar a solicitação agora." };
 }
@@ -647,12 +647,14 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
   try {
     const auth = await authenticateRequest(req);
     if (!auth) return res.status(401).json({ error: "Entre na sua conta para usar o chat." });
+    const known = !v.attachments.length ? knowledgeReply(v.messages, v.voice) : null;
+    if (known) return res.json({ reply: known, model: "conhecimento-rapido", provider: "cache", usage: null });
     const knownPlan = v.model.minPlan === "free" ? "free" : await loadPlanId(auth);
     if (knownPlan && !modelAllowed(v.model, knownPlan))
       return res.status(403).json({ error: `Este modelo exige o plano ${v.model.minPlan}.` });
     metrics.chatRequests++; const [quota, memories] = await Promise.all([consumeChatQuota(auth), v.memoryEnabled?loadUserMemory(auth).catch(() => []):Promise.resolve([])]);
     if (!quota?.allowed) return res.status(429).json({
-      error: `Você atingiu seu limite diário de ${quota?.daily_limit || 500} mensagens. Sua cota será renovada à meia-noite (horário de Brasília).`,
+      code: "LIMIT_REACHED", newChat: true, error: `Limite diário atingido (${quota?.daily_limit || 500} mensagens). Abra um novo chat: perguntas comuns continuam pelo conhecimento rápido. A cota completa renova à meia-noite (Brasília).`,
       used: quota?.used || 0, limit: quota?.daily_limit || 500
     });
     if (!modelAllowed(v.model, quota.plan_id || "free"))
@@ -666,7 +668,7 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
       usage: { used: quota.used, limit: quota.daily_limit, plan: quota.plan_id } });
   } catch (error) {
     if (error?.message?.includes("validar seu limite")) return res.status(503).json({ error: error.message });
-    const e = aiError(error); res.status(e.status).json({ error: e.error });
+    const e = aiError(error); res.status(e.status).json({ error: e.error, code: e.code || null, newChat: e.newChat === true });
   }
 });
 
@@ -683,18 +685,25 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
     const knownPlan = v.model.minPlan === "free" ? "free" : await loadPlanId(auth);
     if (knownPlan && !modelAllowed(v.model, knownPlan))
       return res.status(403).json({ error: `Este modelo exige o plano ${v.model.minPlan}.` });
+    const knownStream = !v.attachments.length ? knowledgeReply(v.messages, v.voice) : null;
+    if (knownStream) {
+      res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
+      res.write(`data: ${JSON.stringify({ delta: knownStream, model: "conhecimento-rapido", provider: "cache" })}\n\n`);
+      res.write(`data: ${JSON.stringify({ done: true, model: "conhecimento-rapido", provider: "cache" })}\n\n`);
+      return res.end();
+    }
     if (v.voice) {
       // Voz: modelo começa já; cota/banco confere em paralelo, sem travar a fala.
       const quotaPromise = consumeChatQuota(auth);
       const gen = streamCoreAgent({ ...v, modelOverride: "", tier: "default" });
       const firstPromise = gen.next();
       quota = await quotaPromise;
-      if (!quota?.allowed) { gen.return?.().catch(() => {}); return res.status(429).json({ error: `Você atingiu seu limite diário de ${quota?.daily_limit || 500} mensagens.`, used: quota?.used || 0, limit: quota?.daily_limit || 500 }); }
+      if (!quota?.allowed) { gen.return?.().catch(() => {}); return res.status(429).json({ code: "LIMIT_REACHED", newChat: true, error: "Limite diário atingido. Abra um novo chat: perguntas comuns continuam pelo conhecimento rápido.", used: quota?.used || 0, limit: quota?.daily_limit || 500 }); }
       res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", "Connection": "keep-alive", "X-Accel-Buffering": "no" });
       const sendV = obj => res.write(`data: ${JSON.stringify(obj)}\n\n`);
       try { const first = await firstPromise; if (!first.done) sendV(first.value);
         for await (const part of gen) sendV(part);
-      } catch (error) { sendV({ error: aiError(error).error }); }
+      } catch (error) { const e = aiError(error); sendV({ error: e.error, code: e.code || null, newChat: e.newChat === true }); }
       return res.end();
     }
     metrics.chatRequests++;
@@ -702,7 +711,7 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
     [quota, memories, searchText] = await Promise.all([consumeChatQuota(auth), v.memoryEnabled?loadUserMemory(auth).catch(() => []):Promise.resolve([]), searchContext(v).catch(() => "")]);
     v._searchText = searchText;
     if (!quota?.allowed) return res.status(429).json({
-      error: `Você atingiu seu limite diário de ${quota?.daily_limit || 500} mensagens. Sua cota será renovada à meia-noite (horário de Brasília).`,
+      code: "LIMIT_REACHED", newChat: true, error: `Limite diário atingido (${quota?.daily_limit || 500} mensagens). Abra um novo chat: perguntas comuns continuam pelo conhecimento rápido. A cota completa renova à meia-noite (Brasília).`,
       used: quota?.used || 0, limit: quota?.daily_limit || 500
     });
     if (!modelAllowed(v.model, quota.plan_id || "free"))
@@ -725,7 +734,7 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
       : tier === "pro" ? streamProAgent(enriched) : streamCoreAgent(enriched);
     for await (const part of stream) send(part);
   } catch (error) {
-    send({ error: aiError(error).error });
+    const e = aiError(error); send({ error: e.error, code: e.code || null, newChat: e.newChat === true });
   }
   res.end();
 });
@@ -753,9 +762,9 @@ async function openRouterAudio(pathname, options, timeoutMs = 12000) {
 const EDGE_VOICES = { francisca: "pt-BR-FranciscaNeural", antonio: "pt-BR-AntonioNeural", thalita: "pt-BR-ThalitaNeural" };
 function validVoice(v) { return EDGE_VOICES[v] ? v : "francisca"; }
 const EDGE_PROSODY = {
-  francisca: { rate: "-4%", pitch: "+0Hz", volume: 100 },
-  antonio: { rate: "-3%", pitch: "+0Hz", volume: 100 },
-  thalita: { rate: "-4%", pitch: "+0Hz", volume: 100 }
+  francisca: { rate: "-1%", pitch: "+0Hz", volume: 100 },
+  antonio: { rate: "-1%", pitch: "+0Hz", volume: 100 },
+  thalita: { rate: "-1%", pitch: "+0Hz", volume: 100 }
 };
 // Pausas naturais: respira na vírgula e entre frases, sem cortar a prosódia.
 function naturalSsml(text) {
@@ -798,7 +807,7 @@ async function synthesizeTts(text, voice = "francisca") {
   voice = validVoice(voice);
   const clean = String(text || "").replace(/\s+/g, " ").trim();
   // Cache por voz + frase (versão da prosódia no nome: mudou a voz, não reaproveita áudio velho).
-  const cacheKey = crypto.createHash("sha256").update("edge-natural-v2:" + voice + ":" + clean).digest("hex");
+  const cacheKey = crypto.createHash("sha256").update("edge-natural-v3-fast:" + voice + ":" + clean).digest("hex");
   const cached = ttsCache.get(cacheKey);
   if (cached && Date.now() - cached.at < 60 * 60 * 1000) return cached;
   // Só a voz Edge escolhida. Se falhar, tenta de novo NA MESMA voz — nunca
