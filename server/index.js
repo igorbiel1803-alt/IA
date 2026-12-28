@@ -571,7 +571,7 @@ app.get("/api/health", (_req, res) => {
     paymentProvider: "mercado_pago",
     manualPix: true,
     naturalVoice: true,
-    voiceProvider: "edge-tts+fish-free", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:liquid+nemotron-lightning+openrouter-free", voiceGuaranteed: true, voiceTest: true, officialProject: true, agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true
+    voiceProvider: "edge-tts+fish-free", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:liquid+nemotron-lightning+openrouter-free", voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true
   });
 });
 
@@ -720,10 +720,13 @@ async function openRouterAudio(pathname, options, timeoutMs = 12000) {
     });
   } finally { clearTimeout(timer); }
 }
-async function edgeTts(text) {
+const EDGE_VOICES = { francisca: "pt-BR-FranciscaNeural", antonio: "pt-BR-AntonioNeural", thalita: "pt-BR-ThalitaNeural" };
+function validVoice(v) { return EDGE_VOICES[v] ? v : "francisca"; }
+async function edgeTts(text, voice = "francisca") {
   const { MsEdgeTTS, OUTPUT_FORMAT } = await import("msedge-tts");
   const tts = new MsEdgeTTS({ connectionTimeoutMs: 3000 });
-  await tts.setMetadata(process.env.EDGE_TTS_VOICE || "pt-BR-FranciscaNeural",
+  const voiceName = EDGE_VOICES[validVoice(voice)];
+  await tts.setMetadata(process.env.EDGE_TTS_VOICE || voiceName,
     OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
   const { audioStream } = tts.toStream(text);
   const chunks = [];
@@ -733,15 +736,16 @@ async function edgeTts(text) {
   ]);
   const buf = Buffer.concat(chunks);
   if (buf.length < 500) throw new Error("edge tts vazio");
-  return { buf, type: "audio/mpeg", model: "edge-pt-BR-FranciscaNeural" };
+  return { buf, type: "audio/mpeg", model: "edge-" + voiceName };
 }
-async function synthesizeTts(text) {
-  const cacheKey = crypto.createHash("sha256").update(text).digest("hex");
+async function synthesizeTts(text, voice = "francisca") {
+  voice = validVoice(voice);
+  const cacheKey = crypto.createHash("sha256").update(voice + ":" + text).digest("hex");
   const cached = ttsCache.get(cacheKey);
   if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached;
   // Corrida real: Edge TTS pt-BR (sem chave) x Fish grátis x HeyGen grátis.
   const attempts = [
-    () => edgeTts(text),
+    () => edgeTts(text, voice),
     async () => {
       const r = await openRouterAudio("/audio/speech", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -777,7 +781,7 @@ app.post("/api/tts", voiceLimiter, async (req, res) => {
   const text = typeof req.body?.text === "string" ? req.body.text.replace(/\s+/g, " ").trim().slice(0, 620) : "";
   if (!text) return res.status(400).json({ error: "Texto vazio." });
   try {
-    const winner = await synthesizeTts(text);
+    const winner = await synthesizeTts(text, validVoice(req.body?.voice));
     res.set({ "Content-Type": winner.type, "Cache-Control": "private, max-age=600", "X-Voice-Model": winner.model || "cache" });
     return res.send(winner.buf);
   } catch (e) {
@@ -788,7 +792,7 @@ app.post("/api/tts", voiceLimiter, async (req, res) => {
 // Teste de voz do servidor: frase fixa, sem login, para conferir se a voz sai no deploy.
 app.get("/api/tts/test", voiceLimiter, async (_req, res) => {
   try {
-    const winner = await synthesizeTts("Oi, Igor. Minha voz está funcionando.");
+    const winner = await synthesizeTts("Oi, Igor. Minha voz está funcionando.", validVoice(_req.query?.voice));
     res.set({ "Content-Type": winner.type, "Cache-Control": "private, max-age=600", "X-Voice-Model": winner.model || "cache" });
     return res.send(winner.buf);
   } catch (e) {
@@ -804,7 +808,7 @@ app.post("/api/voice/warm", voiceLimiter, async (req, res) => {
   res.json({ warm: true });
   fetch("https://openrouter.ai/api/v1/models", { method: "GET" }).catch(() => {});
   const phrase = "Oi, pode falar.";
-  const key = crypto.createHash("sha256").update(phrase).digest("hex");
+  const key = crypto.createHash("sha256").update("francisca:" + phrase).digest("hex");
   if (!ttsCache.has(key)) edgeTts(phrase).then(w => ttsCache.set(key, { buf: w.buf, type: w.type, at: Date.now() })).catch(() => {});
 });
 
