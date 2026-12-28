@@ -413,7 +413,7 @@ authClient?.auth.onAuthStateChange((event,session)=>{authSession=session;if(even
  if(urlError&&!authSession){showCodeTools(true);authMessage.textContent=authErrorText({message:decodeURIComponent(urlError.replace(/\+/g,' '))});}
  else if(recoveryMode&&authSession)authMessage.textContent='Link aceito. Digite sua nova senha.';
  else if(recoveryMode)authMessage.textContent='Abra o link mais recente de recuperação enviado ao seu e-mail.';const account=document.getElementById('accountEmail');if(account)account.textContent=authSession?.user?.email||'';if(authSession){loadRecentConversations();checkAdmin();}})();
-async function authHeaders(){if(!authClient)throw new Error('Entre na sua conta para continuar.');const {data}=await authClient.auth.getSession();authSession=data.session;if(!authSession)throw new Error('Entre na sua conta para continuar.');return {'Content-Type':'application/json','Authorization':'Bearer '+authSession.access_token};}
+async function authHeaders(){if(authSession?.access_token&&(!authSession.expires_at||authSession.expires_at*1000>Date.now()+60000))return {'Content-Type':'application/json','Authorization':'Bearer '+authSession.access_token};if(!authClient)throw new Error('Entre na sua conta para continuar.');const {data}=await authClient.auth.getSession();authSession=data.session;if(!authSession)throw new Error('Entre na sua conta para continuar.');return {'Content-Type':'application/json','Authorization':'Bearer '+authSession.access_token};}
 document.getElementById('logout').onclick=async()=>{try{await authClient?.auth.signOut();}catch(e){}authSession=null;userPlan='free';document.getElementById('navAdmin').classList.add('hidden');endCall();renderAuth();};
 function add(role,text){const d=document.createElement('div');d.className='msg '+role;d.textContent=text;chat.appendChild(d);chat.scrollTop=chat.scrollHeight;return d;}
 function showPlans(){welcome.classList.add('hidden');cards.classList.add('hidden');chat.classList.add('hidden');projectsView.classList.add('hidden');memoryView.classList.add('hidden');plansView.classList.remove('hidden');document.querySelector('.composer-wrap').classList.add('hidden');sidebar.classList.remove('open');}
@@ -693,6 +693,27 @@ micBtn.onclick=async()=>{
  }catch(e){voiceFallback(e.message);}
  dictating=false;micBtn.classList.remove('listening');input.focus();
 };
+let activeRecog=null;
+function warmVoice(){if(!authSession)return;authHeaders().then(h=>fetch('/api/voice/warm',{method:'POST',headers:h,body:'{}'})).catch(()=>{});fetch('/api/health',{cache:'no-store'}).catch(()=>{});}
+/* Reconhecimento contínuo com parcial: mostra enquanto fala e envia ao fechar a frase. */
+function listenContinuousSR(onPartial){
+ return new Promise((resolve,reject)=>{
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){reject(new Error('sem reconhecimento'));return;}
+  const rec=new SR();activeRecog=rec;rec.lang='pt-BR';rec.interimResults=true;rec.continuous=false;rec.maxAlternatives=1;
+  let finalText='',settled=false;
+  const done=(fn,v)=>{if(settled)return;settled=true;clearTimeout(timer);if(activeRecog===rec)activeRecog=null;try{rec.stop();}catch(e){}fn(v);};
+  const timer=setTimeout(()=>done(reject,new Error('tempo')),12000);
+  rec.onresult=e=>{let interim='';
+   for(const r of e.results){if(r.isFinal)finalText+=r[0].transcript;else interim+=r[0].transcript;}
+   const shown=(finalText+' '+interim).trim();if(shown)onPartial?.(shown);
+   if(finalText.trim())done(resolve,finalText.trim());};
+  rec.onerror=e=>done(reject,new Error(e.error||'erro'));
+  rec.onend=()=>{if(finalText.trim())done(resolve,finalText.trim());else done(reject,new Error('sem fala'));};
+  try{rec.start();}catch(e){done(reject,e);}
+ });
+}
+function stopRecognition(){if(activeRecog){try{activeRecog.stop();}catch(e){}activeRecog=null;}}
 let callActive=false,callMuted=false,callBusy=false,callErrors=0,speechSeq=0,speechDone=null,lastSpoken='',callAudio=new Audio(),callAudioUrl=null,callStream=null,callAbort=null,callTurnSeq=0,bargeStop=null,callListening=false;callAudio.preload='auto';
 const voiceCall=document.getElementById('voiceCall'),voiceOrb=document.getElementById('voiceOrb'),
  voiceStatus=document.getElementById('voiceStatus'),voiceTranscript=document.getElementById('voiceTranscript'),
@@ -733,7 +754,9 @@ function cleanSpeechText(text){
  return out.join(' ')||'Resposta na tela.';
 }
 function speechChunks(text){
- const sentences=cleanSpeechText(text).match(/[^.!?…]+[.!?…]?/g)||[];
+ const clean=cleanSpeechText(text);
+ if(clean.length>90){const cut=Math.max(clean.lastIndexOf(' ',90),40);return [clean.slice(0,cut).trim(),...speechChunks(clean.slice(cut).trim())];}
+ const sentences=clean.match(/[^.!?…]+[.!?…]?/g)||[];
  const chunks=[];let cur='';
  for(const raw of sentences){const part=raw.trim();if(!part)continue;
   if(part.length>180){if(cur)chunks.push(cur);cur='';
@@ -765,7 +788,7 @@ function speakFallback(clean,seq){
  });
 }
 async function fetchTts(text){
- const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),2200);
+ const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),800);
  try{
   const r=await fetch('/api/tts',{method:'POST',headers:await authHeaders(),body:JSON.stringify({text}),signal:ctl.signal});
   if(!r.ok)throw new Error('tts '+r.status);
@@ -812,7 +835,7 @@ function startBargeIn(){
 }
 function interruptCall(){
  if(!callActive)return;
- callTurnSeq++;stopBargeIn();stopSpeaking();
+ callTurnSeq++;stopBargeIn();stopRecognition();stopSpeaking();
  if(callAbort){try{callAbort.abort();}catch(e){}callAbort=null;}
  callBusy=false;lastSpoken='';
  if(callMuted){setCallState('','Toque para falar');return;}
@@ -825,14 +848,14 @@ async function voiceTurn(text){
  let reply='',spokenUpTo=0,speakQueue=Promise.resolve();
  const queueSentences=final=>{
   const rest=reply.slice(spokenUpTo);
-  const parts=rest.match(/[^.!?…]+[.!?…]+/g)||(rest.trim().length>35?[rest]:[]);
+  const parts=rest.match(/[^.!?…]+[.!?…]+/g)||(!final&&rest.trim().length>=45?[rest.slice(0,rest.lastIndexOf(' ',70)>30?rest.lastIndexOf(' ',70):rest.length)]:[]);
   let consumed=0;
   for(const part of parts){consumed+=part.length;const sentence=part.trim();if(sentence)speakQueue=speakQueue.then(()=>speakReply(sentence));}
   spokenUpTo+=consumed;
   if(final&&reply.slice(spokenUpTo).trim()){const tail=reply.slice(spokenUpTo).trim();spokenUpTo=reply.length;speakQueue=speakQueue.then(()=>speakReply(tail));}
  };
  try{
-  const payload=JSON.stringify({messages:history.slice(-6),projectContext:'',modelId:'auto',effort:'rapido',voice:true});
+  const payload=JSON.stringify({messages:history.slice(-4),projectContext:'',modelId:'auto',effort:'rapido',voice:true});
   callAbort=new AbortController();const r=await fetch('/api/chat/stream',{method:'POST',headers:await authHeaders(),body:payload,signal:callAbort.signal});
   if(!r.ok||!r.body)throw new Error(((await r.json().catch(()=>({}))).error)||('Erro '+r.status));
   const reader=r.body.getReader(),dec=new TextDecoder();let buf='';
@@ -856,6 +879,12 @@ async function listenCall(){
  if(!callActive||callMuted||callBusy||callListening)return;
  callListening=true;setCallState('listening','Ouvindo você…');
  try{
+  try{
+   const heard=await listenContinuousSR(partial=>{voiceTranscript.textContent=partial;setCallState('listening','Ouvindo você…');});
+   callListening=false;
+   if(!callActive||callMuted||callBusy)return;
+   if(heard){callErrors=0;voiceTranscript.textContent=heard;voiceTurn(heard);return;}
+  }catch(srErr){if(!callActive||callMuted)return;}
   const blob=await recordSpeech(msg=>setCallState('listening',msg),12000,callStream);callListening=false;
   if(!callActive||callMuted||callBusy)return;
   if(!blob){
@@ -876,11 +905,12 @@ async function listenCall(){
 }
 function endCall(){
  callActive=false;callBusy=false;callListening=false;callTurnSeq++;
- stopBargeIn();if(callAbort){try{callAbort.abort();}catch(e){}callAbort=null;}stopRecording();stopSpeaking();lastSpoken='';
+ stopBargeIn();stopRecognition();if(callAbort){try{callAbort.abort();}catch(e){}callAbort=null;}stopRecording();stopSpeaking();lastSpoken='';
  if(callStream){callStream.getTracks().forEach(t=>t.stop());callStream=null;}
  voiceCall.classList.add('hidden');
 }
-callBtn.onclick=async()=>{
+callBtn.addEventListener('pointerdown',warmVoice);micBtn.addEventListener('pointerdown',warmVoice);
+callBtn.onclick=async()=>{warmVoice();
  if(!authSession){voiceFallback('Entre na sua conta para usar a chamada de voz.');authGate.classList.remove('hidden');return;}
  if(!canRecord){voiceFallback('Seu aparelho/navegador não suporta chamada de voz aqui. Tente o Chrome atualizado ou use o chat digitando.');return;}
  fetch('/api/health',{cache:'no-store'}).catch(()=>{});callActive=true;callListening=false;

@@ -540,7 +540,7 @@ app.get("/api/health", (_req, res) => {
     paymentProvider: "mercado_pago",
     manualPix: true,
     naturalVoice: true,
-    voiceProvider: "edge-tts+fish-free", fastVoice: true, voiceUi: "fullscreen-orb-bargein", voiceModel: "liquid/lfm-3-1.7b:free"
+    voiceProvider: "edge-tts+fish-free", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", voiceModel: "corrida:liquid+nemotron-lightning+openrouter-free"
   });
 });
 
@@ -620,7 +620,21 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
     const knownPlan = v.model.minPlan === "free" ? "free" : await loadPlanId(auth);
     if (knownPlan && !modelAllowed(v.model, knownPlan))
       return res.status(403).json({ error: `Este modelo exige o plano ${v.model.minPlan}.` });
-    [quota, memories] = await Promise.all([consumeChatQuota(auth), v.voice ? Promise.resolve([]) : loadUserMemory(auth).catch(() => [])]);
+    if (v.voice) {
+      // Voz: modelo começa já; cota/banco confere em paralelo, sem travar a fala.
+      const quotaPromise = consumeChatQuota(auth);
+      const gen = streamCoreAgent({ ...v, modelOverride: "", tier: "default" });
+      const firstPromise = gen.next();
+      quota = await quotaPromise;
+      if (!quota?.allowed) { gen.return?.().catch(() => {}); return res.status(429).json({ error: `Você atingiu seu limite diário de ${quota?.daily_limit || 500} mensagens.`, used: quota?.used || 0, limit: quota?.daily_limit || 500 }); }
+      res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", "Connection": "keep-alive", "X-Accel-Buffering": "no" });
+      const sendV = obj => res.write(`data: ${JSON.stringify(obj)}\n\n`);
+      try { const first = await firstPromise; if (!first.done) sendV(first.value);
+        for await (const part of gen) sendV(part);
+      } catch (error) { sendV({ error: aiError(error).error }); }
+      return res.end();
+    }
+    [quota, memories] = await Promise.all([consumeChatQuota(auth), loadUserMemory(auth).catch(() => [])]);
     if (!quota?.allowed) return res.status(429).json({
       error: `Você atingiu seu limite diário de ${quota?.daily_limit || 500} mensagens. Sua cota será renovada à meia-noite (horário de Brasília).`,
       used: quota?.used || 0, limit: quota?.daily_limit || 500
@@ -672,7 +686,7 @@ async function openRouterAudio(pathname, options, timeoutMs = 12000) {
 }
 async function edgeTts(text) {
   const { MsEdgeTTS, OUTPUT_FORMAT } = await import("msedge-tts");
-  const tts = new MsEdgeTTS({ connectionTimeoutMs: 6000 });
+  const tts = new MsEdgeTTS({ connectionTimeoutMs: 3000 });
   await tts.setMetadata(process.env.EDGE_TTS_VOICE || "pt-BR-FranciscaNeural",
     OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
   const { audioStream } = tts.toStream(text);
@@ -701,7 +715,7 @@ app.post("/api/tts", voiceLimiter, async (req, res) => {
       const r = await openRouterAudio("/audio/speech", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: process.env.TTS_MODEL || "fish-audio/s3-pro:free", input: text, voice: "", response_format: "mp3" })
-      }, 8000);
+      }, 4000);
       const type = r.headers.get("content-type") || "";
       const buf = Buffer.from(await r.arrayBuffer());
       if (!r.ok || !type.startsWith("audio/") || buf.length < 500)
@@ -712,7 +726,7 @@ app.post("/api/tts", voiceLimiter, async (req, res) => {
       const r = await openRouterAudio("/audio/speech", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: "heygen/heygen-voice-1-turbo:free", input: text, voice: "nadine", response_format: "mp3" })
-      }, 8000);
+      }, 4000);
       const type = r.headers.get("content-type") || "";
       const buf = Buffer.from(await r.arrayBuffer());
       if (!r.ok || !type.startsWith("audio/") || buf.length < 500)
@@ -732,6 +746,17 @@ app.post("/api/tts", voiceLimiter, async (req, res) => {
   return res.status(503).json({ error: "Voz natural indisponível agora." });
 });
 
+// Pré-aquecimento: acorda Render, TLS do OpenRouter e cache de voz ao abrir a chamada.
+app.post("/api/voice/warm", voiceLimiter, async (req, res) => {
+  const auth = await authenticateRequest(req).catch(() => null);
+  if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
+  res.json({ warm: true });
+  fetch("https://openrouter.ai/api/v1/models", { method: "GET" }).catch(() => {});
+  const phrase = "Oi, pode falar.";
+  const key = crypto.createHash("sha256").update(phrase).digest("hex");
+  if (!ttsCache.has(key)) edgeTts(phrase).then(w => ttsCache.set(key, { buf: w.buf, type: w.type, at: Date.now() })).catch(() => {});
+});
+
 // Transcrição sem beep: a tela grava com MediaRecorder (sem o reconhecimento
 // do Google, que apita) e manda o áudio; STT grátis do OpenRouter transcreve.
 app.post("/api/transcribe", voiceLimiter, async (req, res) => {
@@ -748,7 +773,7 @@ app.post("/api/transcribe", voiceLimiter, async (req, res) => {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: process.env.STT_MODEL || "fish-audio/transcribe-2-pro:free",
           input_audio: { data: match[2], format }, language: "pt", temperature: 0 })
-      }, 9000);
+      }, 6000);
       const data = await r.json().catch(() => ({}));
       const text = cleanText(data.text);
       if (!r.ok || !text) throw new Error("stt fish " + r.status + " " + JSON.stringify(data).slice(0,160));
@@ -762,7 +787,7 @@ app.post("/api/transcribe", voiceLimiter, async (req, res) => {
             { type: "text", text: "Transcreva exatamente o áudio em português. Responda só com a transcrição, sem comentários." },
             { type: "input_audio", input_audio: { data: match[2], format } }] }],
           max_tokens: 160, temperature: 0, reasoning: { exclude: true } })
-      }, 9000);
+      }, 6000);
       const data = await r.json().catch(() => ({}));
       const text = cleanText(data.choices?.[0]?.message?.content);
       if (!r.ok || !text) throw new Error("stt reserva " + r.status + " " + JSON.stringify(data).slice(0,160));

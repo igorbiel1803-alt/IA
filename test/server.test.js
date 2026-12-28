@@ -442,7 +442,7 @@ test("ligação rápida: STT JSON, TTS paralelo, fala por frase em streaming", a
   assert.doesNotMatch(index, /form\.append\("file"/);
   for (const trecho of ["now-lastLoud>400", "audioBitsPerSecond:16000", "queueSentences", "/api/chat/stream", "fetchTts", "callAudio=new Audio()"])
     assert.ok(html.includes(trecho), trecho);
-  for (const trecho of ['voice ? "liquid/lfm-3-1.7b:free"', 'effort: voice ? "low"', 'max_tokens: voice ? 90', 'sort: "throughput"'])
+  for (const trecho of ['voice ? "liquid/lfm-3-1.7b:free"', 'effort: voice ? "low"', 'max_tokens: voice ? 60', 'sort: "throughput"'])
     assert.ok(agent.includes(trecho), trecho);
   assert.ok(index.includes("authCache"), "cache de auth");
   assert.ok(html.includes("effort:'rapido',voice:true"), "voz rápida");
@@ -452,7 +452,7 @@ test("ligação rápida: STT JSON, TTS paralelo, fala por frase em streaming", a
   for (const trecho of ["pt-BR-FranciscaNeural", "edgeTts", "heygen/heygen-voice-1-turbo:free", 'voice: ""'])
     assert.ok(index.includes(trecho), trecho);
   assert.doesNotMatch(index, /speed: 1\.05/);
-  for (const trecho of ["WAV 16k sempre", "recognizeOnce", "rms>0.008", "ctl.abort(),2200"])
+  for (const trecho of ["WAV 16k sempre", "recognizeOnce", "rms>0.008", "ctl.abort(),800"])
     assert.ok(html.includes(trecho), trecho);
 });
 
@@ -467,7 +467,7 @@ test("chamada tela cheia esfera, toque falar, camera/mudo/X, interrupcao barge-i
     assert.doesNotMatch(html, /voice-btn end/);
     const index = await (await import("node:fs/promises")).readFile(new URL("../server/index.js", import.meta.url), "utf8");
     assert.ok(index.includes("Promise.any(attempts.map"), "STT em corrida paralela");
-    assert.ok(index.includes("v.voice ? Promise.resolve([])"), "voz sem esperar memoria");
+    assert.ok(index.includes("quotaPromise"), "voz cota em paralelo");
   } finally { proc.kill(); }
 });
 
@@ -479,4 +479,25 @@ test("anexos: foto visao, PDF, Word, texto, camera da chamada", async () => {
     assert.ok(html.includes(trecho), trecho);
   for (const trecho of ["nemotron-3.5-super-vl:free","gemma-4-26b-a4b-it:free","gemma-4-31b-it:free","image_url"])
     assert.ok(agent.includes(trecho), trecho);
+});
+
+test("velocidade radical: corrida modelos gratis (inclui plano Gratis), cache comum, warm, SR parcial", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  const index = await readFile(new URL("../server/index.js", import.meta.url), "utf8");
+  const agent = await readFile(new URL("../server/agent.js", import.meta.url), "utf8");
+  for (const trecho of ["raceStream", "Promise.any(attempts)", "primeiro token vence", "INSTANT", "cache-rapido",
+      'tier === "free"', "liquid/lfm-3-1.7b:free", "nvidia/nemotron-3.5-lightning:free", "openrouter/free"])
+    assert.ok(agent.includes(trecho), trecho);
+  for (const trecho of ["/api/voice/warm", "quotaPromise", "raceModels: true", "freeRace: true"])
+    assert.ok(index.includes(trecho), trecho);
+  for (const trecho of ["listenContinuousSR", "interimResults=true", "warmVoice", "ctl.abort(),800", "history.slice(-4)"])
+    assert.ok(html.includes(trecho), trecho);
+  const { proc, base } = await startServer();
+  try {
+    const h = await (await fetch(base + "/api/health")).json();
+    assert.equal(h.raceModels, true); assert.equal(h.freeRace, true);
+    const r = await fetch(base + "/api/voice/warm", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    assert.equal(r.status, 401);
+  } finally { proc.kill(); }
 });
