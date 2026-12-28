@@ -574,7 +574,7 @@ document.getElementById('backFromAdmin').onclick=()=>{document.getElementById('a
 function newChat(){document.getElementById('adminView').classList.add('hidden');plansView.classList.add('hidden');setMenu(false);projectsView.classList.add('hidden');memoryView.classList.add('hidden');document.querySelector('.composer-wrap').classList.remove('hidden');chat.classList.remove('hidden');currentConversationId=null;history=[];chat.innerHTML='';welcome.classList.remove('hidden');cards.classList.remove('hidden');input.value='';input.focus();}
 document.getElementById('new').onclick=newChat;
 document.querySelectorAll('[data-prompt]').forEach(el=>el.addEventListener('click',()=>{showChat();setMenu(false);input.value=el.dataset.prompt;input.focus();input.style.height='auto';input.style.height=Math.min(input.scrollHeight,180)+'px';}));
-fetch('/api/health').then(r=>r.json()).then(h=>{if(h.aiConfigured){statusEl.textContent='IA conectada';dot.style.background='#adadad';}else{statusEl.textContent='Servidor online · IA não configurada';dot.style.background='#aaaaaa';add('error','O site está online, mas o serviço de IA ainda precisa de uma chave de provedor configurada no servidor para responder.');}}).catch(()=>{statusEl.textContent='Não foi possível conectar';dot.style.background='#929292';});
+fetch('/api/health',{cache:'no-store'}).then(r=>r.json()).then(h=>{if(h.aiConfigured){statusEl.textContent='IA conectada';dot.style.background='#adadad';}else{statusEl.textContent='Servidor online · IA não configurada';dot.style.background='#aaaaaa';add('error','O site está online, mas o serviço de IA ainda precisa de uma chave de provedor configurada no servidor para responder.');}}).catch(()=>{statusEl.textContent='Não foi possível conectar';dot.style.background='#929292';});
 input.addEventListener('input',()=>{input.style.height='auto';input.style.height=Math.min(input.scrollHeight,180)+'px';});
 input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();form.requestSubmit();}});
 form.onsubmit=async e=>{
@@ -586,7 +586,7 @@ form.onsubmit=async e=>{
  welcome.classList.add('hidden');cards.classList.add('hidden');input.value='';input.style.height='auto';
  const userBox=add('user',rawText||'📎 Anexo enviado');
  sentAttachments.filter(a=>a.dataUrl).forEach(a=>{const img=document.createElement('img');img.className='attached';img.src=a.dataUrl;img.alt=a.name;userBox.appendChild(img);});
- history.push({role:'user',content:text.slice(0,12000)});send.disabled=true;try{await persistMessage('user',text);}catch(saveError){add('error','A conversa não pôde ser salva no histórico: '+saveError.message);}const wait=add('assistant','Preparando resposta…');const payload=JSON.stringify({messages:history.slice(-12),projectContext:activeProjectContext,modelId:document.getElementById('modelSelect').value,effort,attachments:sentAttachments.filter(a=>a.dataUrl).map(a=>({name:a.name,type:a.type,dataUrl:a.dataUrl}))});
+ history.push({role:'user',content:text.slice(0,12000)});send.disabled=true;persistMessage('user',text).catch(()=>{});const wait=add('assistant','Preparando resposta…');const payload=JSON.stringify({messages:history.slice(-8),projectContext:activeProjectContext,modelId:document.getElementById('modelSelect').value,effort,attachments:sentAttachments.filter(a=>a.dataUrl).map(a=>({name:a.name,type:a.type,dataUrl:a.dataUrl}))});
  try{let reply='';try{const r=await fetch('/api/chat/stream',{method:'POST',headers:await authHeaders(),body:payload});if(!r.ok||!r.body)throw new Error(((await r.json().catch(()=>({}))).error)||('Erro '+r.status));const reader=r.body.getReader(),dec=new TextDecoder();let buf='';while(true){const {done,value}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});const parts=buf.split('\n\n');buf=parts.pop();for(const part of parts){if(!part.startsWith('data:'))continue;const data=JSON.parse(part.slice(5));if(data.error)throw new Error(data.error);if(data.delta){reply+=data.delta;wait.textContent=reply;chat.scrollTop=chat.scrollHeight;}}}if(!reply)throw new Error('Resposta vazia');}catch(streamErr){if(reply)throw streamErr;const r=await fetch('/api/chat',{method:'POST',headers:await authHeaders(),body:payload});const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||streamErr.message);reply=data.reply;wait.textContent=reply;}history.push({role:'assistant',content:reply});try{await persistMessage('assistant',reply);}catch(saveError){add('error','A resposta foi gerada, mas não pôde ser salva no histórico.');}}
  catch(err){wait.className='msg error';wait.textContent='Não foi possível concluir: '+err.message;history.pop();if(/entre na sua conta/i.test(err.message))authGate.classList.remove('hidden');}
  send.disabled=false;input.focus();
@@ -622,7 +622,7 @@ function recordSpeech(onStatus){
     const rms=Math.sqrt(sum/data.length);
     if(rms>0.025){heard=true;lastLoud=Date.now();onStatus?.('Ouvindo você…');}}
    const now=Date.now();
-   if(heard&&now-lastLoud>700)finish();
+   if(heard&&now-lastLoud>550)finish();
    else if(!heard&&now-started>6000)finish();
    else if(now-started>20000)finish();
   },60);
@@ -760,14 +760,14 @@ async function voiceTurn(text){
  let reply='',spokenUpTo=0,speakQueue=Promise.resolve();
  const queueSentences=final=>{
   const rest=reply.slice(spokenUpTo);
-  const parts=rest.match(/[^.!?…]+[.!?…]+/g)||[];
+  const parts=rest.match(/[^.!?…]+[.!?…]+/g)||(rest.trim().length>55?[rest]:[]);
   let consumed=0;
   for(const part of parts){consumed+=part.length;const sentence=part.trim();if(sentence)speakQueue=speakQueue.then(()=>speakReply(sentence));}
   spokenUpTo+=consumed;
   if(final&&reply.slice(spokenUpTo).trim()){const tail=reply.slice(spokenUpTo).trim();spokenUpTo=reply.length;speakQueue=speakQueue.then(()=>speakReply(tail));}
  };
  try{
-  const payload=JSON.stringify({messages:history.slice(-8),projectContext:activeProjectContext,modelId:document.getElementById('modelSelect').value,effort:'equilibrado',voice:true});
+  const payload=JSON.stringify({messages:history.slice(-6),projectContext:'',modelId:'auto',effort:'rapido',voice:true});
   const r=await fetch('/api/chat/stream',{method:'POST',headers:await authHeaders(),body:payload});
   if(!r.ok||!r.body)throw new Error(((await r.json().catch(()=>({}))).error)||('Erro '+r.status));
   const reader=r.body.getReader(),dec=new TextDecoder();let buf='';
@@ -816,7 +816,7 @@ function endCall(){
 callBtn.onclick=()=>{
  if(!authSession){voiceFallback('Entre na sua conta para usar a chamada de voz.');authGate.classList.remove('hidden');return;}
  if(!canRecord){voiceFallback('Seu aparelho/navegador não suporta chamada de voz aqui. Tente o Chrome atualizado ou use o chat digitando.');return;}
- callActive=true;callMuted=false;callErrors=0;lastSpoken='';try{callAudio.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';callAudio.play().catch(()=>{});if('speechSynthesis' in window)speechSynthesis.getVoices();}catch(e){}voiceMute.setAttribute('aria-pressed','false');voiceMute.textContent='🎙 Mudo';
+ fetch('/api/health',{cache:'no-store'}).catch(()=>{});callActive=true;callMuted=false;callErrors=0;lastSpoken='';try{callAudio.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';callAudio.play().catch(()=>{});if('speechSynthesis' in window)speechSynthesis.getVoices();}catch(e){}voiceMute.setAttribute('aria-pressed','false');voiceMute.textContent='🎙 Mudo';
  voiceTranscript.textContent='';voiceCall.classList.remove('hidden');
  setCallState('listening','Ouvindo você…');listenCall();
 };

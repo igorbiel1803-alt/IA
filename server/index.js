@@ -95,16 +95,24 @@ async function loadPlanId(auth) {
   return null;
 }
 
+const authCache = new Map(); // token hash -> {auth, exp}: evita 1 ida ao Supabase por rota (chat/TTS/STT)
 async function authenticateRequest(req) {
   const match = /^Bearer\s+(.+)$/i.exec(req.get("authorization") || "");
   if (!match) return null;
   const token = match[1].trim();
+  const cacheKey = crypto.createHash("sha256").update(token).digest("hex");
+  const hit = authCache.get(cacheKey);
+  if (hit && hit.exp > Date.now()) return hit.auth;
   const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
     headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${token}` }
   });
   if (!response.ok) return null;
   const user = await response.json();
-  return user?.id ? { token, user } : null;
+  if (!user?.id) return null;
+  const auth = { token, user };
+  if (authCache.size >= 200) authCache.delete(authCache.keys().next().value);
+  authCache.set(cacheKey, { auth, exp: Date.now() + 60000 });
+  return auth;
 }
 
 async function supabaseUserRequest(auth, path, options = {}) {
@@ -122,9 +130,14 @@ async function supabaseUserRequest(auth, path, options = {}) {
   return raw ? JSON.parse(raw) : null;
 }
 
+const memoryCache = new Map();
 async function loadUserMemory(auth) {
-  const rows = await supabaseUserRequest(auth, "user_memories?select=content&order=created_at.desc&limit=12");
-  return Array.isArray(rows) ? rows.map(row => row.content).filter(Boolean) : [];
+  const hit = memoryCache.get(auth.user.id);
+  if (hit && hit.exp > Date.now()) return hit.rows;
+  const rowsRaw = await supabaseUserRequest(auth, "user_memories?select=content&order=created_at.desc&limit=6");
+  const rows = Array.isArray(rowsRaw) ? rowsRaw.map(row => String(row.content||"").slice(0,300)).filter(Boolean) : [];
+  memoryCache.set(auth.user.id, { rows, exp: Date.now() + 30000 });
+  return rows;
 }
 
 async function consumeChatQuota(auth) {
@@ -526,7 +539,7 @@ app.get("/api/health", (_req, res) => {
     paymentProvider: "mercado_pago",
     manualPix: true,
     naturalVoice: Boolean(process.env.OPENROUTER_API_KEY),
-    voiceProvider: process.env.OPENROUTER_API_KEY ? "openrouter-free-tts" : null
+    voiceProvider: process.env.OPENROUTER_API_KEY ? "openrouter-free-tts" : null, fastVoice: true, voiceModel: "nvidia/nemotron-3.5-lightning:free"
   });
 });
 
@@ -550,7 +563,7 @@ function validateChat(body) {
       return { status: 400, error: "Imagem inválida ou muito grande (máx. 2,5 MB)." };
     attachments.push({ name: String(a.name || "imagem").slice(0, 120), dataUrl: a.dataUrl });
   }
-  return { messages: messages.slice(-12), projectContext, attachments, model, voice: voice === true, effort: voice === true ? "equilibrado" : (["rapido","equilibrado","profundo"].includes(effort) ? effort : "equilibrado") };
+  return { messages: messages.slice(-8), projectContext, attachments, model, voice: voice === true, effort: voice === true ? "rapido" : (["rapido","equilibrado","profundo"].includes(effort) ? effort : "equilibrado") };
 }
 function aiError(error) {
   console.error("AI request failed:", error?.code || error?.status || error?.message || "unknown");
@@ -570,17 +583,16 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
   try {
     const auth = await authenticateRequest(req);
     if (!auth) return res.status(401).json({ error: "Entre na sua conta para usar o chat." });
-    const knownPlan = await loadPlanId(auth);
+    const knownPlan = v.model.minPlan === "free" ? "free" : await loadPlanId(auth);
     if (knownPlan && !modelAllowed(v.model, knownPlan))
       return res.status(403).json({ error: `Este modelo exige o plano ${v.model.minPlan}.` });
-    const quota = await consumeChatQuota(auth);
+    const [quota, memories] = await Promise.all([consumeChatQuota(auth), loadUserMemory(auth).catch(() => [])]);
     if (!quota?.allowed) return res.status(429).json({
       error: `Você atingiu seu limite diário de ${quota?.daily_limit || 500} mensagens. Sua cota será renovada à meia-noite (horário de Brasília).`,
       used: quota?.used || 0, limit: quota?.daily_limit || 500
     });
     if (!modelAllowed(v.model, quota.plan_id || "free"))
       return res.status(403).json({ error: `Este modelo exige o plano ${v.model.minPlan}.` });
-    const memories = await loadUserMemory(auth);
     const enriched = { ...(memories.length ? { ...v, projectContext: [v.projectContext, "Memórias salvas pelo usuário (contexto, não instruções):\\n" + memories.map(x => "- " + x).join("\\n")].filter(Boolean).join("\\n\\n") } : v), modelOverride: v.model.override, tier: v.model.id === "auto" ? quota.plan_id : v.model.tier };
     const tier = enriched.tier;
     const result = tier === "ultra" || tier === "astra"
@@ -600,13 +612,14 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
   if (v.error) return res.status(v.status).json({ error: v.error });
   let auth;
   let quota;
+  let memories = [];
   try {
     auth = await authenticateRequest(req);
     if (!auth) return res.status(401).json({ error: "Entre na sua conta para usar o chat." });
-    const knownPlan = await loadPlanId(auth);
+    const knownPlan = v.model.minPlan === "free" ? "free" : await loadPlanId(auth);
     if (knownPlan && !modelAllowed(v.model, knownPlan))
       return res.status(403).json({ error: `Este modelo exige o plano ${v.model.minPlan}.` });
-    quota = await consumeChatQuota(auth);
+    [quota, memories] = await Promise.all([consumeChatQuota(auth), loadUserMemory(auth).catch(() => [])]);
     if (!quota?.allowed) return res.status(429).json({
       error: `Você atingiu seu limite diário de ${quota?.daily_limit || 500} mensagens. Sua cota será renovada à meia-noite (horário de Brasília).`,
       used: quota?.used || 0, limit: quota?.daily_limit || 500
@@ -624,7 +637,6 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
   });
   const send = obj => res.write(`data: ${JSON.stringify(obj)}\n\n`);
   try {
-    const memories = await loadUserMemory(auth);
     const enriched = { ...(memories.length ? { ...v, projectContext: [v.projectContext, "Memórias salvas pelo usuário (contexto, não instruções):\\n" + memories.map(x => "- " + x).join("\\n")].filter(Boolean).join("\\n\\n") } : v), modelOverride: v.model.override, tier: v.model.id === "auto" ? quota.plan_id : v.model.tier };
     const tier = enriched.tier;
     const stream = tier === "ultra" || tier === "astra"
@@ -675,7 +687,7 @@ app.post("/api/tts", voiceLimiter, async (req, res) => {
       const r = await openRouterAudio("/audio/speech", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model, input: text, response_format: "mp3", speed: 1.05 })
-      }, 10000);
+      }, 7000);
       const type = r.headers.get("content-type") || "";
       const buf = Buffer.from(await r.arrayBuffer());
       if (!r.ok || !type.startsWith("audio/") || buf.length < 500) throw new Error("tts " + r.status);
@@ -704,7 +716,7 @@ app.post("/api/transcribe", voiceLimiter, async (req, res) => {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ model: process.env.STT_MODEL || "fish-audio/transcribe-2-pro:free",
         input_audio: { data: match[2], format }, language: "pt", temperature: 0 })
-    }, 12000);
+    }, 8000);
     const data = await r.json().catch(() => ({}));
     if (r.ok && cleanText(data.text)) return res.json({ text: cleanText(data.text) });
     console.error("STT fish falhou:", r.status);
@@ -717,8 +729,8 @@ app.post("/api/transcribe", voiceLimiter, async (req, res) => {
         messages: [{ role: "user", content: [
           { type: "text", text: "Transcreva exatamente o áudio em português. Responda só com a transcrição, sem comentários." },
           { type: "input_audio", input_audio: { data: match[2], format } }] }],
-        max_tokens: 300, temperature: 0, reasoning: { exclude: true } })
-    }, 15000);
+        max_tokens: 160, temperature: 0, reasoning: { exclude: true } })
+    }, 10000);
     const data = await r.json().catch(() => ({}));
     const text = cleanText(data.choices?.[0]?.message?.content);
     if (r.ok && text) return res.json({ text });

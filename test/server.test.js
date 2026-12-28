@@ -439,8 +439,10 @@ test("ligação rápida: STT JSON, TTS paralelo, fala por frase em streaming", a
   for (const trecho of ["input_audio: { data: match[2], format }", "Promise.any", "nemotron-3-nano-omni", "timeoutMs = 12000"])
     assert.ok(index.includes(trecho), trecho);
   assert.doesNotMatch(index, /form\.append\("file"/);
-  for (const trecho of ["now-lastLoud>700", "audioBitsPerSecond:32000", "queueSentences", "/api/chat/stream", "fetchTts", "callAudio=new Audio()"])
+  for (const trecho of ["now-lastLoud>550", "audioBitsPerSecond:32000", "queueSentences", "/api/chat/stream", "fetchTts", "callAudio=new Audio()"])
     assert.ok(html.includes(trecho), trecho);
-  for (const trecho of ['voice ? "z-ai/glm-5.3:free"', 'effort: effort === "profundo" ? "high"'])
+  for (const trecho of ['voice ? "nvidia/nemotron-3.5-lightning:free"', 'effort: voice ? "low"', 'max_tokens: voice ? 120', 'sort: "throughput"'])
     assert.ok(agent.includes(trecho), trecho);
+  assert.ok(index.includes("authCache"), "cache de auth");
+  assert.ok(html.includes("effort:'rapido',voice:true"), "voz rápida");
 });
