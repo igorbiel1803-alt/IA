@@ -533,3 +533,24 @@ test("cache velocidade: planos/modelos e estatico", async () => {
   assert.match(src, /max-age=300/);
   assert.match(src, /Página não encontrada/);
 });
+
+test("projeto oficial: agentes, idiomas, pesquisa, feedback, xlsx/pptx, acoes chat", async () => {
+  const fs = await import("node:fs");
+  const html = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  const index = fs.readFileSync(new URL("../server/index.js", import.meta.url), "utf8");
+  const agent = fs.readFileSync(new URL("../server/agent.js", import.meta.url), "utf8");
+  for (const t of ["agentSelect","personalitySelect","languageSelect","webSearchToggle","memoryToggle","notifyToggle","historySearch","shareChat","Copiar","Regenerar","Boa resposta","extractZipXmlText",".xlsx",".pptx","prefers-reduced-motion"])
+    assert.ok(html.includes(t), t);
+  for (const t of ["/api/search","/api/feedback","webSearch","metrics","officialProject: true"])
+    assert.ok(index.includes(t), t);
+  for (const t of ["AGENTS","PERSONALITIES","LANGS","agente programador"])
+    assert.ok(agent.includes(t), t);
+  assert.match(html, /R\$ 39,90/); assert.match(html, /R\$ 79,90/); assert.match(html, /R\$ 129,90/);
+  const { proc, base } = await startServer();
+  try {
+    const h = await (await fetch(base + "/api/health")).json();
+    assert.equal(h.officialProject, true); assert.equal(h.agents, true);
+    assert.equal((await fetch(base + "/api/search?q=teste")).status, 401);
+    assert.equal((await fetch(base + "/api/feedback",{method:"POST",headers:{"Content-Type":"application/json"},body:'{"rating":"up"}'})).status, 401);
+  } finally { proc.kill(); }
+});

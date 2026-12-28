@@ -198,6 +198,11 @@ textarea{min-height:44px}
 .m-check{display:grid;place-items:center}.m-check .ic{width:22px;height:22px}
 .attach-chip button .ic{width:14px;height:14px}
 .sheet-row .ic{width:18px;height:18px}
+.msg-actions{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}.msg-actions button{border:1px solid var(--line);background:#222;color:#ddd;border-radius:8px;padding:5px 9px;font-size:11px;min-height:32px}.msg-actions button:focus-visible,.nav-item:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.side-search,.side-select{width:100%;border:1px solid var(--line);background:#171717;color:#fff;border-radius:9px;padding:9px 10px;font-size:13px;margin:4px 0}
+.toggle-row{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:12px;color:#cfcfcf;padding:6px 2px}
+#toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:#fff;color:#000;border-radius:10px;padding:10px 14px;font-size:13px;font-weight:650;z-index:120;max-width:90vw}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
 <body>
@@ -213,7 +218,16 @@ textarea{min-height:44px}
     <button class="nav-item" type="button" id="navProjects"><span class="nav-icon"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg></span> Meus projetos</button>
     <button class="nav-item hidden" type="button" id="navAdmin"><span class="nav-icon"><svg class="ic" aria-hidden="true"><use href="#i-settings"/></svg></span> Painel administrativo</button>
   </div>
-  <div><div class="nav-label">Conversas recentes</div><div id="recentList"></div></div>
+  <div><div class="nav-label">Conversas recentes</div><input class="side-search" id="historySearch" type="search" placeholder="Buscar no histórico" aria-label="Buscar no histórico"><div id="recentList"></div></div>
+  <div><div class="nav-label">Agente e estilo</div>
+   <select class="side-select" id="agentSelect" aria-label="Agente especializado"><option value="geral">Assistente geral</option><option value="pesquisador">Agente pesquisador</option><option value="programador">Agente programador</option><option value="matematico">Agente matemático</option><option value="analista">Agente analista</option><option value="escritor">Agente escritor</option><option value="criativo">Agente criativo</option><option value="documentos">Agente de documentos</option><option value="dados">Agente de dados</option><option value="planejamento">Agente de planejamento</option><option value="suporte">Agente de suporte</option></select>
+   <select class="side-select" id="personalitySelect" aria-label="Personalidade"><option value="objetivo">Objetivo</option><option value="profissional">Profissional</option><option value="tecnico">Técnico</option><option value="educativo">Educativo</option><option value="criativo">Criativo</option><option value="formal">Formal</option><option value="casual">Casual</option><option value="detalhado">Detalhado</option><option value="resumido">Resumido</option></select>
+   <select class="side-select" id="languageSelect" aria-label="Idioma"><option value="auto">Idioma automático</option><option value="pt">Português</option><option value="en">English</option><option value="es">Español</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="it">Italiano</option></select>
+   <label class="toggle-row">Pesquisa web com fontes <input type="checkbox" id="webSearchToggle"></label>
+   <label class="toggle-row">Usar minha memória <input type="checkbox" id="memoryToggle" checked></label>
+   <label class="toggle-row">Notificações no site <input type="checkbox" id="notifyToggle"></label>
+   <button class="nav-item" type="button" id="shareChat">Compartilhar conversa</button>
+  </div>
   <div class="side-bottom"><button class="plan-open" id="openPlans" type="button"><span class="nav-icon"><svg class="ic" aria-hidden="true"><use href="#i-gem"/></svg></span><span>Planos e recursos avançados</span></button></div>
 </aside>
 <section class="main">
@@ -251,10 +265,11 @@ textarea{min-height:44px}
 </div>
 <input class="hidden" id="cameraInput" type="file" accept="image/*" capture="environment">
 <input class="hidden" id="photosInput" type="file" accept="image/*" multiple>
-<input class="hidden" id="filesInput" type="file" accept="image/*,.txt,.md,.csv,.json,.pdf,.docx,.log,.xml,.html,.js,.py,text/plain,application/pdf" multiple>
+<input class="hidden" id="filesInput" type="file" accept="image/*,.txt,.md,.csv,.json,.pdf,.docx,.xlsx,.pptx,.log,.xml,.html,.js,.py,text/plain,application/pdf" multiple>
 <form class="composer" id="form"><button class="mic plus-btn" id="plusBtn" type="button" aria-label="Adicionar: câmera, fotos, arquivos e mais" aria-haspopup="menu" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg></button><textarea id="input" rows="1" placeholder="Pergunte alguma coisa à IA Academy…" maxlength="12000"></textarea><button class="mic" id="micBtn" type="button" aria-label="Falar por microfone" title="Ditado por microfone"><svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg></button><button class="mic call-open" id="callBtn" type="button" aria-label="Chamada de voz com a IA" title="Chamada de voz"><svg class="ic" aria-hidden="true"><use href="#i-audio"/></svg></button><button class="send" id="send" type="submit" aria-label="Enviar mensagem"><svg class="ic" aria-hidden="true"><use href="#i-arrow-up"/></svg></button></form><div class="footnote" id="voiceNotice" aria-live="polite"></div><div class="footnote">A IA pode cometer erros. Confira informações importantes.</div></div>
 </section>
 </div>
+<div id="toast" class="hidden" role="status" aria-live="polite"></div>
 <div class="voice-call hidden" id="voiceCall" role="dialog" aria-modal="true" aria-label="Chamada de voz com a IA">
  <button class="orb" id="voiceOrb" type="button" aria-label="Toque para falar ou interromper"><span></span></button>
  <div class="voice-status" id="voiceStatus">Toque para falar</div>
@@ -323,10 +338,17 @@ async function loadRecentConversations(){
  const {data,error}=await authClient.from('conversations').select('id,title').is('archived_at',null).order('updated_at',{ascending:false}).limit(12);
  if(error){list.innerHTML='<div class="plan-desc">Histórico indisponível no momento.</div>';return;}
  list.innerHTML='';
- (data||[]).forEach(item=>{
-  const button=document.createElement('button');button.type='button';button.className='nav-item';
+ const term=(document.getElementById('historySearch')?.value||'').toLowerCase();
+ (data||[]).filter(item=>!term||String(item.title||'').toLowerCase().includes(term)).forEach(item=>{
+  const row=document.createElement('div');row.style.display='flex';row.style.gap='4px';
+  const button=document.createElement('button');button.type='button';button.className='nav-item';button.style.flex='1';button.style.minWidth='0';
   button.textContent=item.title||'Nova conversa';button.title=item.title||'Nova conversa';
-  button.onclick=()=>loadConversation(item.id);list.appendChild(button);
+  button.onclick=()=>loadConversation(item.id);
+  const ren=document.createElement('button');ren.type='button';ren.className='nav-item';ren.style.width='auto';ren.textContent='Renomear';ren.setAttribute('aria-label','Renomear conversa');
+  ren.onclick=async()=>{const title=prompt('Novo nome da conversa:',item.title||'');if(!title)return;const{error}=await authClient.from('conversations').update({title:title.slice(0,80)}).eq('id',item.id);toast(error?'Não consegui renomear.':'Conversa renomeada.');loadRecentConversations();};
+  const del=document.createElement('button');del.type='button';del.className='nav-item';del.style.width='auto';del.textContent='Excluir';del.setAttribute('aria-label','Excluir conversa');
+  del.onclick=async()=>{if(!confirm('Excluir esta conversa?'))return;const{error}=await authClient.from('conversations').update({archived_at:new Date().toISOString()}).eq('id',item.id);toast(error?'Não consegui excluir.':'Conversa excluída.');if(currentConversationId===item.id)newChat();loadRecentConversations();};
+  row.append(button,ren,del);list.appendChild(row);
  });
 }
 async function loadConversation(id){
@@ -437,7 +459,21 @@ authClient?.auth.onAuthStateChange((event,session)=>{authSession=session;if(even
  else if(recoveryMode)authMessage.textContent='Abra o link mais recente de recuperação enviado ao seu e-mail.';const account=document.getElementById('accountEmail');if(account)account.textContent=authSession?.user?.email||'';if(authSession){loadRecentConversations();checkAdmin();}})();
 async function authHeaders(){if(authSession?.access_token&&(!authSession.expires_at||authSession.expires_at*1000>Date.now()+60000))return {'Content-Type':'application/json','Authorization':'Bearer '+authSession.access_token};if(!authClient)throw new Error('Entre na sua conta para continuar.');const {data}=await authClient.auth.getSession();authSession=data.session;if(!authSession)throw new Error('Entre na sua conta para continuar.');return {'Content-Type':'application/json','Authorization':'Bearer '+authSession.access_token};}
 document.getElementById('logout').onclick=async()=>{try{await authClient?.auth.signOut();}catch(e){}authSession=null;userPlan='free';document.getElementById('navAdmin').classList.add('hidden');endCall();renderAuth();};
-function add(role,text){const d=document.createElement('div');d.className='msg '+role;d.textContent=text;chat.appendChild(d);chat.scrollTop=chat.scrollHeight;return d;}
+function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.remove('hidden');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.add('hidden'),3200);
+ if(document.getElementById('notifyToggle')?.checked&&window.Notification&&Notification.permission==='granted'&&document.hidden)new Notification('IA Academy AI',{body:msg});}
+function add(role,text){const d=document.createElement('div');d.className='msg '+role;const body=document.createElement('div');body.className='msg-body';body.textContent=text;d.appendChild(body);
+ if(role==='assistant'||role==='user'){const bar=document.createElement('div');bar.className='msg-actions';
+  const mk=(label,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;bar.appendChild(b);return b;};
+  mk('Copiar',async()=>{try{await navigator.clipboard.writeText(body.textContent);toast('Copiado.');}catch(e){toast('Não consegui copiar neste aparelho.');}});
+  if(role==='user')mk('Editar',()=>{input.value=body.textContent;input.focus();toast('Edite e envie de novo.');});
+  if(role==='assistant'){mk('Regenerar',()=>{const last=[...history].reverse().find(m=>m.role==='user');if(last){input.value=last.content.replace(/\[Arquivo [^\]]+\][\s\S]*/,'').trim();form.requestSubmit();}});
+   mk('Boa resposta',()=>sendFeedback('up'));mk('Resposta ruim',()=>sendFeedback('down'));}
+  d.appendChild(bar);}
+ chat.appendChild(d);chat.scrollTop=chat.scrollHeight;
+ const origSet=Object.getOwnPropertyDescriptor(Node.prototype,'textContent');
+ Object.defineProperty(d,'textContent',{get(){return body.textContent;},set(v){body.textContent=v;}});
+ return d;}
+async function sendFeedback(rating){try{const r=await fetch('/api/feedback',{method:'POST',headers:await authHeaders(),body:JSON.stringify({rating})});toast(r.ok?'Obrigado pela avaliação.':'Entre na conta para avaliar.');}catch(e){toast('Não consegui enviar a avaliação.');}}
 function showPlans(){welcome.classList.add('hidden');cards.classList.add('hidden');chat.classList.add('hidden');projectsView.classList.add('hidden');memoryView.classList.add('hidden');plansView.classList.remove('hidden');document.querySelector('.composer-wrap').classList.add('hidden');sidebar.classList.remove('open');}
 function showProjects(){welcome.classList.add('hidden');cards.classList.add('hidden');chat.classList.add('hidden');plansView.classList.add('hidden');memoryView.classList.add('hidden');projectsView.classList.remove('hidden');document.querySelector('.composer-wrap').classList.add('hidden');sidebar.classList.remove('open');loadProjects();}
 document.getElementById('navProjects').onclick=showProjects;
@@ -610,7 +646,7 @@ form.onsubmit=async e=>{
  welcome.classList.add('hidden');cards.classList.add('hidden');input.value='';input.style.height='auto';
  const userBox=add('user',rawText||'Anexo enviado');
  sentAttachments.filter(a=>a.dataUrl).forEach(a=>{const img=document.createElement('img');img.className='attached';img.src=a.dataUrl;img.alt=a.name;userBox.appendChild(img);});
- history.push({role:'user',content:text.slice(0,12000)});send.disabled=true;persistMessage('user',text).catch(()=>{});const wait=add('assistant','Preparando resposta…');const payload=JSON.stringify({messages:history.slice(-8),projectContext:activeProjectContext,modelId:document.getElementById('modelSelect').value,effort,attachments:sentAttachments.filter(a=>a.dataUrl).map(a=>({name:a.name,type:a.type,dataUrl:a.dataUrl}))});
+ history.push({role:'user',content:text.slice(0,12000)});send.disabled=true;persistMessage('user',text).catch(()=>{});const wait=add('assistant','Preparando resposta…');const payload=JSON.stringify({messages:history.slice(-8),projectContext:activeProjectContext,modelId:document.getElementById('modelSelect').value,effort,agent:document.getElementById('agentSelect').value,personality:document.getElementById('personalitySelect').value,language:document.getElementById('languageSelect').value,webSearch:document.getElementById('webSearchToggle').checked,memoryEnabled:document.getElementById('memoryToggle').checked,attachments:sentAttachments.filter(a=>a.dataUrl).map(a=>({name:a.name,type:a.type,dataUrl:a.dataUrl}))});
  try{let reply='';try{callAbort=new AbortController();const r=await fetch('/api/chat/stream',{method:'POST',headers:await authHeaders(),body:payload,signal:callAbort.signal});if(!r.ok||!r.body)throw new Error(((await r.json().catch(()=>({}))).error)||('Erro '+r.status));const reader=r.body.getReader(),dec=new TextDecoder();let buf='';while(true){const {done,value}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});const parts=buf.split('\n\n');buf=parts.pop();for(const part of parts){if(!part.startsWith('data:'))continue;const data=JSON.parse(part.slice(5));if(data.error)throw new Error(data.error);if(data.delta){reply+=data.delta;wait.textContent=reply;chat.scrollTop=chat.scrollHeight;}}}if(!reply)throw new Error('Resposta vazia');}catch(streamErr){if(reply)throw streamErr;const r=await fetch('/api/chat',{method:'POST',headers:await authHeaders(),body:payload});const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||streamErr.message);reply=data.reply;wait.textContent=reply;}history.push({role:'assistant',content:reply});try{await persistMessage('assistant',reply);}catch(saveError){add('error','A resposta foi gerada, mas não pôde ser salva no histórico.');}}
  catch(err){wait.className='msg error';wait.textContent='Não foi possível concluir: '+err.message;history.pop();if(/entre na sua conta/i.test(err.message))authGate.classList.remove('hidden');}
  send.disabled=false;input.focus();
@@ -1029,6 +1065,22 @@ async function extractPdfText(file){
  }
  return text.replace(/\s+/g,' ').trim().slice(0,12000);
 }
+async function extractZipXmlText(file,prefix){
+ const buf=new Uint8Array(await file.arrayBuffer());const view=new DataView(buf.buffer,buf.byteOffset,buf.byteLength);let out='';
+ for(let i=0;i<buf.length-30;i++){
+  if(view.getUint32(i,true)!==0x04034b50)continue;
+  const method=view.getUint16(i+8,true),size=view.getUint32(i+18,true),nlen=view.getUint16(i+26,true),elen=view.getUint16(i+28,true);
+  const name=new TextDecoder().decode(buf.slice(i+30,i+30+nlen));
+  const start=i+30+nlen+elen,data=buf.slice(start,start+size);
+  if(name.startsWith(prefix)&&name.endsWith('.xml')){
+   const xml=new TextDecoder().decode(method===8?await inflateBytes(data,'deflate-raw'):data);
+   out+=xml.replace(/<\/(a:p|row|si)>/g,'\n').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ')+'\n';
+   if(out.length>12000)break;
+  }
+  i=start+size-1;
+ }
+ return out.trim().slice(0,12000);
+}
 async function extractDocxText(file){
  const buf=new Uint8Array(await file.arrayBuffer());const view=new DataView(buf.buffer,buf.byteOffset,buf.byteLength);
  for(let i=0;i<buf.length-30;i++){
@@ -1069,11 +1121,19 @@ async function handleFiles(fileList){
     if(text){attachments.push({name:file.name,type:'text/plain',text});voiceFallback('Documento lido. Escreva a pergunta e toque em enviar.');}
     else voiceFallback('Não achei texto nesse documento.');
    }catch(e){voiceFallback('Não consegui ler esse documento.');}
+  }else if(/\.xlsx$/i.test(file.name)){
+   try{const text=await extractZipXmlText(file,'xl/sharedStrings')||await extractZipXmlText(file,'xl/worksheets/');
+    if(text){attachments.push({name:file.name,type:'text/plain',text});voiceFallback('Planilha lida. Escreva a pergunta e toque em enviar.');}
+    else voiceFallback('Não achei texto nessa planilha.');}catch(e){voiceFallback('Não consegui ler essa planilha.');}
+  }else if(/\.pptx$/i.test(file.name)){
+   try{const text=await extractZipXmlText(file,'ppt/slides/slide');
+    if(text){attachments.push({name:file.name,type:'text/plain',text});voiceFallback('Apresentação lida. Escreva a pergunta e toque em enviar.');}
+    else voiceFallback('Não achei texto nessa apresentação.');}catch(e){voiceFallback('Não consegui ler essa apresentação.');}
   }else if(/text|json|csv|markdown|xml|javascript/.test(file.type)||/\.(txt|md|csv|json|log|xml|html|js|py)$/i.test(file.name)){
    const text=(await file.text()).slice(0,12000);
    attachments.push({name:file.name,type:'text/plain',text});
    voiceFallback('Arquivo lido. Escreva a pergunta e toque em enviar.');
-  }else voiceFallback('Ainda não leio esse tipo. Use foto, PDF, Word .docx, .txt, .md, .csv ou .json.');
+  }else voiceFallback('Ainda não leio esse tipo. Use foto, PDF, Word .docx, planilha .xlsx, apresentação .pptx, .txt, .md, .csv ou .json.');
  }
  renderAttachments();input.focus();
 }
@@ -1162,6 +1222,18 @@ async function makeAnimatedVideo(text){
  }
 }
 
+/* Controles oficiais: histórico, modos, memória, notificações, compartilhar */
+document.getElementById('historySearch')?.addEventListener('input',()=>loadRecentConversations());
+for(const id of ['agentSelect','personalitySelect','languageSelect']){const el=document.getElementById(id);const saved=localStorage.getItem('academy-'+id);if(saved)el.value=saved;el.onchange=()=>localStorage.setItem('academy-'+id,el.value);}
+for(const id of ['webSearchToggle','memoryToggle','notifyToggle']){const el=document.getElementById(id);const saved=localStorage.getItem('academy-'+id);if(saved!==null)el.checked=saved==='1';
+ el.onchange=async()=>{localStorage.setItem('academy-'+id,el.checked?'1':'0');
+  if(id==='notifyToggle'&&el.checked&&window.Notification&&Notification.permission==='default')await Notification.requestPermission();
+  toast(el.checked?'Ligado.':'Desligado.');};}
+document.getElementById('shareChat')?.addEventListener('click',async()=>{
+ const text=history.map(m=>(m.role==='user'?'Você: ':'IA Academy AI: ')+m.content).join('\n\n');
+ if(!text){toast('Nenhuma conversa para compartilhar ainda.');return;}
+ try{if(navigator.share)await navigator.share({title:'IA Academy AI',text});else{await navigator.clipboard.writeText(text);toast('Conversa copiada para compartilhar.');}}catch(e){}
+});
 </script>
 </body>
 </html>

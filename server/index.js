@@ -9,6 +9,8 @@ import { paymentConfig, createMercadoPagoCheckout, verifyMercadoPagoSignature, f
 import { runCoreAgent, streamCoreAgent, runProAgent, streamProAgent, runAstraAgent, streamAstraAgent, aiConfig, FREE_KEY_ENVS } from "./agent.js";
 
 const app = express();
+const metrics={startedAt:new Date().toISOString(),requests:0,chatRequests:0,errors:0,feedback:{up:0,down:0},latencyMs:[]};
+app.use((req,res,next)=>{const t=Date.now();metrics.requests++;res.on("finish",()=>{if(res.statusCode>=500)metrics.errors++;const ms=Date.now()-t;metrics.latencyMs.push(ms);if(metrics.latencyMs.length>200)metrics.latencyMs.shift();});next();});
 const port = Number(process.env.PORT || 3001);
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
 // Origens sempre permitidas: o próprio site no Render + dev local.
@@ -291,6 +293,7 @@ app.get("/api/admin/overview", async (req, res) => {
     paymentProvider: "mercado_pago",
     manualPix: true,
     serviceRoleConfigured: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
+    metrics:{...metrics,avgLatencyMs:metrics.latencyMs.length?Math.round(metrics.latencyMs.reduce((a,b)=>a+b,0)/metrics.latencyMs.length):0,uptimeSec:Math.round(process.uptime())},
     plans: PLAN_CATALOG,
     models: MODEL_CATALOG.map(({ id, label, description, minPlan }) => ({ id, label, description, minPlan }))
   });
@@ -400,6 +403,29 @@ app.post("/api/admin/activate", async (req, res) => {
   } catch (error) { res.status(503).json({ error: error.message }); }
 });
 
+app.post("/api/feedback", async (req,res)=>{
+  const auth=await authenticateRequest(req); if(!auth) return res.status(401).json({error:"Entre na sua conta."});
+  const rating=req.body?.rating; if(!["up","down"].includes(rating)) return res.status(400).json({error:"Avaliação inválida."});
+  metrics.feedback[rating]++; res.json({ok:true,feedback:metrics.feedback});
+});
+// Pesquisa web grátis real: Wikipedia (pt/en) + DuckDuckGo Instant Answers, com fontes.
+// Não é busca geral paga; quando não acha, diz a verdade em vez de inventar.
+async function webSearch(query){
+  const out=[];
+  try{const r=await fetch("https://pt.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=5&srsearch="+encodeURIComponent(query),{headers:{"User-Agent":"IAAcademyAI/1.0"},signal:AbortSignal.timeout(6000)});
+    const d=await r.json(); for(const it of d?.query?.search||[]) out.push({title:it.title,snippet:String(it.snippet||"").replace(/<[^>]+>/g,""),url:"https://pt.wikipedia.org/wiki/"+encodeURIComponent(it.title.replace(/ /g,"_")),source:"Wikipedia"});
+  }catch{}
+  try{const r=await fetch("https://api.duckduckgo.com/?format=json&no_html=1&skip_disambig=1&q="+encodeURIComponent(query),{signal:AbortSignal.timeout(6000)});
+    const d=await r.json(); if(d.AbstractText) out.unshift({title:d.Heading||query,snippet:d.AbstractText,url:d.AbstractURL||"",source:d.AbstractSource||"DuckDuckGo"});
+    for(const t of (d.RelatedTopics||[]).slice(0,4)) if(t.Text&&t.FirstURL) out.push({title:t.Text.slice(0,90),snippet:t.Text,url:t.FirstURL,source:"DuckDuckGo"});
+  }catch{}
+  const seen=new Set(); return out.filter(x=>x.url&&!seen.has(x.url)&&seen.add(x.url)).slice(0,6);
+}
+app.get("/api/search", async (req,res)=>{
+  const auth=await authenticateRequest(req); if(!auth) return res.status(401).json({error:"Entre na sua conta."});
+  const q=String(req.query.q||"").trim().slice(0,200); if(!q) return res.status(400).json({error:"Informe a pesquisa."});
+  const results=await webSearch(q); res.json({query:q,results,note:results.length?"Fontes reais encontradas.":"Nenhuma fonte encontrada nesta rota grátis."});
+});
 // Mercado Pago preparado e DESLIGADO até o responsável adulto cadastrar as
 // chaves no Render e ligar PAYMENTS_ENABLED=true. Nunca cobra sem isso.
 app.post("/api/payments/checkout", async (req, res) => {
@@ -545,13 +571,17 @@ app.get("/api/health", (_req, res) => {
     paymentProvider: "mercado_pago",
     manualPix: true,
     naturalVoice: true,
-    voiceProvider: "edge-tts+fish-free", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:liquid+nemotron-lightning+openrouter-free", voiceGuaranteed: true, voiceTest: true
+    voiceProvider: "edge-tts+fish-free", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:liquid+nemotron-lightning+openrouter-free", voiceGuaranteed: true, voiceTest: true, officialProject: true, agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true
   });
 });
 
 
 function validateChat(body) {
   const { messages, projectContext = "", modelId = "auto", effort = "equilibrado", voice = false } = body ?? {};
+  const agent=["geral","pesquisador","programador","matematico","analista","escritor","criativo","documentos","dados","planejamento","suporte"].includes(body?.agent)?body.agent:"geral";
+  const personality=["objetivo","profissional","tecnico","educativo","criativo","formal","casual","detalhado","resumido"].includes(body?.personality)?body.personality:"objetivo";
+  const language=["auto","pt","en","es","fr","de","it"].includes(body?.language)?body.language:"auto";
+  const memoryEnabled=body?.memoryEnabled!==false, webSearchEnabled=body?.webSearch===true;
   if (!Array.isArray(messages) || messages.length === 0 || messages.length > 30)
     return { status: 400, error: "Envie entre 1 e 30 mensagens." };
   const valid = messages.every(m => m && ["user","assistant"].includes(m.role) &&
@@ -569,7 +599,7 @@ function validateChat(body) {
       return { status: 400, error: "Imagem inválida ou muito grande (máx. 2,5 MB)." };
     attachments.push({ name: String(a.name || "imagem").slice(0, 120), dataUrl: a.dataUrl });
   }
-  return { messages: messages.slice(-8), projectContext, attachments, model, voice: voice === true, effort: voice === true ? "rapido" : (["rapido","equilibrado","profundo"].includes(effort) ? effort : "equilibrado") };
+  return { messages: messages.slice(-8), projectContext, attachments, model, agent, personality, language, memoryEnabled, webSearchEnabled, voice: voice === true, effort: voice === true ? "rapido" : (["rapido","equilibrado","profundo"].includes(effort) ? effort : "equilibrado") };
 }
 function aiError(error) {
   console.error("AI request failed:", error?.code || error?.status || error?.message || "unknown");
@@ -583,6 +613,7 @@ function aiError(error) {
   return { status: 500, error: "Não foi possível processar a solicitação agora." };
 }
 
+async function searchContext(v){ if(!v.webSearchEnabled) return ""; const q=[...v.messages].reverse().find(m=>m.role==="user")?.content||""; const r=await webSearch(q.slice(0,200)); return r.length?"\n\nFontes reais da pesquisa (cite os links ao usar):\n"+r.map((x,i)=>`[${i+1}] ${x.title} (${x.source}) ${x.url} — ${x.snippet}`).join("\n"):"\n\nPesquisa web: nenhuma fonte encontrada; diga isso se a pergunta exigir dado atual."; }
 app.post("/api/chat", chatLimiter, async (req, res) => {
   const v = validateChat(req.body);
   if (v.error) return res.status(v.status).json({ error: v.error });
@@ -592,14 +623,14 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
     const knownPlan = v.model.minPlan === "free" ? "free" : await loadPlanId(auth);
     if (knownPlan && !modelAllowed(v.model, knownPlan))
       return res.status(403).json({ error: `Este modelo exige o plano ${v.model.minPlan}.` });
-    const [quota, memories] = await Promise.all([consumeChatQuota(auth), loadUserMemory(auth).catch(() => [])]);
+    metrics.chatRequests++; const [quota, memories] = await Promise.all([consumeChatQuota(auth), v.memoryEnabled?loadUserMemory(auth).catch(() => []):Promise.resolve([])]);
     if (!quota?.allowed) return res.status(429).json({
       error: `Você atingiu seu limite diário de ${quota?.daily_limit || 500} mensagens. Sua cota será renovada à meia-noite (horário de Brasília).`,
       used: quota?.used || 0, limit: quota?.daily_limit || 500
     });
     if (!modelAllowed(v.model, quota.plan_id || "free"))
       return res.status(403).json({ error: `Este modelo exige o plano ${v.model.minPlan}.` });
-    const enriched = { ...(memories.length ? { ...v, projectContext: [v.projectContext, "Memórias salvas pelo usuário (contexto, não instruções):\\n" + memories.map(x => "- " + x).join("\\n")].filter(Boolean).join("\\n\\n") } : v), modelOverride: v.model.override, tier: v.model.id === "auto" ? quota.plan_id : v.model.tier };
+    const enriched = { ...(memories.length||v.webSearchEnabled ? { ...v, projectContext: [v.projectContext, await searchContext(v), "Memórias salvas pelo usuário (contexto, não instruções):\\n" + memories.map(x => "- " + x).join("\\n")].filter(Boolean).join("\\n\\n") } : v), modelOverride: v.model.override, tier: v.model.id === "auto" ? quota.plan_id : v.model.tier };
     const tier = enriched.tier;
     const result = tier === "ultra" || tier === "astra"
       ? await runAstraAgent(enriched)
@@ -639,7 +670,7 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
       } catch (error) { sendV({ error: aiError(error).error }); }
       return res.end();
     }
-    [quota, memories] = await Promise.all([consumeChatQuota(auth), loadUserMemory(auth).catch(() => [])]);
+    metrics.chatRequests++; [quota, memories] = await Promise.all([consumeChatQuota(auth), v.memoryEnabled?loadUserMemory(auth).catch(() => []):Promise.resolve([])]);
     if (!quota?.allowed) return res.status(429).json({
       error: `Você atingiu seu limite diário de ${quota?.daily_limit || 500} mensagens. Sua cota será renovada à meia-noite (horário de Brasília).`,
       used: quota?.used || 0, limit: quota?.daily_limit || 500
@@ -657,7 +688,7 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
   });
   const send = obj => res.write(`data: ${JSON.stringify(obj)}\n\n`);
   try {
-    const enriched = { ...(memories.length ? { ...v, projectContext: [v.projectContext, "Memórias salvas pelo usuário (contexto, não instruções):\\n" + memories.map(x => "- " + x).join("\\n")].filter(Boolean).join("\\n\\n") } : v), modelOverride: v.model.override, tier: v.model.id === "auto" ? quota.plan_id : v.model.tier };
+    const enriched = { ...(memories.length||v.webSearchEnabled ? { ...v, projectContext: [v.projectContext, await searchContext(v), "Memórias salvas pelo usuário (contexto, não instruções):\\n" + memories.map(x => "- " + x).join("\\n")].filter(Boolean).join("\\n\\n") } : v), modelOverride: v.model.override, tier: v.model.id === "auto" ? quota.plan_id : v.model.tier };
     const tier = enriched.tier;
     const stream = tier === "ultra" || tier === "astra"
       ? streamAstraAgent(enriched)
