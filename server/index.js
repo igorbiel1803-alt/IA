@@ -760,10 +760,9 @@ function naturalSsml(text) {
   let t = String(text || "").replace(/\s+/g, " ").trim();
   if (t && !/[.!?…]$/.test(t)) t += ".";
   const esc = t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  return esc
-    .replace(/([,;])\s+/g, '$1<break time="140ms"/> ')
-    .replace(/(:)\s+/g, '$1<break time="180ms"/> ')
-    .replace(/([.!?…])\s+(?=[A-ZÀ-Ú0-9"“])/g, '$1<break time="280ms"/> ');
+  // Pausas vêm da pontuação (vírgula/ponto): tag <break> era recusada pelo
+  // Edge e derrubava a voz. Prosódia leve vai no rate -4% do EDGE_PROSODY.
+  return esc;
 }
 async function edgeOnce(text, voice, natural) {
   const { MsEdgeTTS, OUTPUT_FORMAT } = await import("msedge-tts");
