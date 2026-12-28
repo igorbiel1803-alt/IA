@@ -672,14 +672,23 @@ async function compressAudio(blob){ /* mono 16kHz WAV: fala longa cabe sempre */
   return out; /* WAV 16k sempre: formato que todo STT aceita (webm era recusado) */
  }catch(e){return blob;}
 }
+
+/* Entende fala errada/picada: corrige nomes conhecidos e escolhe a melhor alternativa. */
+function fixHeard(t){return String(t||'')
+ .replace(/\b(chat\s*ept|chat\s*gpt|jate?\s*pete|chat\s*apt)\b/gi,'ChatGPT')
+ .replace(/\b(ia\s*academi|ia\s*academy|iacademy|ia\s*quedeme|academia\s*e\s*artes)\b/gi,'IA Academy AI')
+ .replace(/\b(uats?ap|whats\s*ap|zap)\b/gi,'WhatsApp')
+ .replace(/\b(mercado\s*pago|mercadopago)\b/gi,'Mercado Pago')
+ .replace(/\s+/g,' ').trim();}
+function bestAlt(result){let best='',score=-1;for(const a of result){const t=fixHeard(a.transcript);const sc=(a.confidence||0.5)+(t.length>2?0.05:0);if(t&&sc>score){score=sc;best=t;}}return best;}
 function recognizeOnce(){
  return new Promise((resolve,reject)=>{
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR){reject(new Error('sem reconhecimento'));return;}
   voiceFallback('Fala de novo, estou ouvindo…');if(callActive)setCallState('listening','Fala de novo, estou ouvindo…');
-  const rec=new SR();rec.lang='pt-BR';rec.interimResults=false;rec.maxAlternatives=1;
+  const rec=new SR();rec.lang='pt-BR';rec.interimResults=true;rec.maxAlternatives=3;
   const timer=setTimeout(()=>{try{rec.stop();}catch(e){}reject(new Error('tempo'));},9000);
-  rec.onresult=e=>{clearTimeout(timer);resolve((e.results[0][0].transcript||'').trim());};
+  rec.onresult=e=>{for(const r of e.results){if(r.isFinal){clearTimeout(timer);resolve(bestAlt(r));return;}}};
   rec.onerror=e=>{clearTimeout(timer);reject(new Error(e.error||'erro'));};
   rec.onend=()=>clearTimeout(timer);
   try{rec.start();}catch(e){clearTimeout(timer);reject(e);}
@@ -721,12 +730,12 @@ function listenContinuousSR(onPartial){
  return new Promise((resolve,reject)=>{
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR){reject(new Error('sem reconhecimento'));return;}
-  const rec=new SR();activeRecog=rec;rec.lang='pt-BR';rec.interimResults=true;rec.continuous=false;rec.maxAlternatives=1;
+  const rec=new SR();activeRecog=rec;rec.lang='pt-BR';rec.interimResults=true;rec.continuous=true;rec.maxAlternatives=3;
   let finalText='',settled=false;
   const done=(fn,v)=>{if(settled)return;settled=true;clearTimeout(timer);if(activeRecog===rec)activeRecog=null;try{rec.stop();}catch(e){}fn(v);};
   const timer=setTimeout(()=>done(reject,new Error('tempo')),12000);
   rec.onresult=e=>{let interim='';
-   for(const r of e.results){if(r.isFinal)finalText+=r[0].transcript;else interim+=r[0].transcript;}
+   for(const r of e.results){if(r.isFinal)finalText+=bestAlt(r)+' ';else interim+=bestAlt(r)+' ';}
    const shown=(finalText+' '+interim).trim();if(shown)onPartial?.(shown);
    if(finalText.trim())done(resolve,finalText.trim());};
   rec.onerror=e=>done(reject,new Error(e.error||'erro'));
@@ -869,7 +878,7 @@ async function voiceTurn(text){
  let reply='',spokenUpTo=0,speakQueue=Promise.resolve();
  const queueSentences=final=>{
   const rest=reply.slice(spokenUpTo);
-  const parts=rest.match(/[^.!?…]+[.!?…]+/g)||(!final&&rest.trim().length>=45?[rest.slice(0,rest.lastIndexOf(' ',70)>30?rest.lastIndexOf(' ',70):rest.length)]:[]);
+  const parts=rest.match(/[^.!?…]+[.!?…]+/g)||(!final&&rest.trim().length>=28?[rest.slice(0,rest.lastIndexOf(' ',70)>30?rest.lastIndexOf(' ',70):rest.length)]:[]);
   let consumed=0;
   for(const part of parts){consumed+=part.length;const sentence=part.trim();if(sentence)speakQueue=speakQueue.then(()=>speakReply(sentence));}
   spokenUpTo+=consumed;

@@ -509,3 +509,13 @@ test("sem emojis: icones profissionais SVG em botoes e menus", async () => {
   for (const id of ["i-camera","i-image","i-paperclip","i-mic","i-mic-off","i-audio","i-lock","i-gem","i-brain","i-clapper"]) assert.match(html, new RegExp('id="'+id+'"'));
   assert.match(html, /class="ic"/);
 });
+
+test("fala errada/picada: alternativas SR, correcao nomes, intencao no prompt", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  const index = await readFile(new URL("../server/index.js", import.meta.url), "utf8");
+  const agent = await readFile(new URL("../server/agent.js", import.meta.url), "utf8");
+  for (const trecho of ["fixHeard", "bestAlt", "maxAlternatives=3", "continuous=true"]) assert.ok(html.includes(trecho), trecho);
+  for (const trecho of ["garbledSpeech: true", "fala informal e picada", "IA Academy AI, ChatGPT"]) assert.ok(index.includes(trecho), trecho);
+  for (const trecho of ["fala errada", "sem pedir para repetir", "4500"]) assert.ok(agent.includes(trecho), trecho);
+});

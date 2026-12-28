@@ -540,7 +540,7 @@ app.get("/api/health", (_req, res) => {
     paymentProvider: "mercado_pago",
     manualPix: true,
     naturalVoice: true,
-    voiceProvider: "edge-tts+fish-free", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", voiceModel: "corrida:liquid+nemotron-lightning+openrouter-free"
+    voiceProvider: "edge-tts+fish-free", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:liquid+nemotron-lightning+openrouter-free"
   });
 });
 
@@ -772,7 +772,7 @@ app.post("/api/transcribe", voiceLimiter, async (req, res) => {
       const r = await openRouterAudio("/audio/transcriptions", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: process.env.STT_MODEL || "fish-audio/transcribe-2-pro:free",
-          input_audio: { data: match[2], format }, language: "pt", temperature: 0 })
+          input_audio: { data: match[2], format }, language: "pt", temperature: 0, prompt: "Português do Brasil, fala informal e picada. Nomes prováveis: IA Academy AI, ChatGPT, WhatsApp, Mercado Pago, Pix, Igor. Transcreva o que foi dito." })
       }, 6000);
       const data = await r.json().catch(() => ({}));
       const text = cleanText(data.text);
@@ -784,7 +784,7 @@ app.post("/api/transcribe", voiceLimiter, async (req, res) => {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
           messages: [{ role: "user", content: [
-            { type: "text", text: "Transcreva exatamente o áudio em português. Responda só com a transcrição, sem comentários." },
+            { type: "text", text: "Transcreva o áudio em português do Brasil, mesmo com fala picada ou errada. Nomes prováveis: IA Academy AI, ChatGPT, WhatsApp, Mercado Pago, Pix, Igor. Responda só com a transcrição, sem comentários." },
             { type: "input_audio", input_audio: { data: match[2], format } }] }],
           max_tokens: 160, temperature: 0, reasoning: { exclude: true } })
       }, 6000);
