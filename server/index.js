@@ -688,7 +688,7 @@ app.post("/api/tts", voiceLimiter, async (req, res) => {
       const r = await openRouterAudio("/audio/speech", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model, input: text, response_format: "mp3", speed: 1.05 })
-      }, 5000);
+      }, 2500); // primeira frase: se voz natural nao vier rapido, voz aparelho fala
       const type = r.headers.get("content-type") || "";
       const buf = Buffer.from(await r.arrayBuffer());
       if (!r.ok || !type.startsWith("audio/") || buf.length < 500) throw new Error("tts " + r.status);

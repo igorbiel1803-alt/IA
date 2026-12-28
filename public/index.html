@@ -797,13 +797,13 @@ function interruptCall(){
  setCallState('listening','Ouvindo você…');listenCall();
 }
 async function voiceTurn(text){
- const turn=++callTurnSeq;callBusy=true;voiceTranscript.textContent='Você: '+text;setCallState('','Pensando…');
+ const turn=++callTurnSeq;callBusy=true;voiceTranscript.textContent='Você: '+text;setCallState('','Pensando… toque para interromper');
  welcome.classList.add('hidden');add('user',text);history.push({role:'user',content:text});
  persistMessage('user',text).catch(()=>{});
  let reply='',spokenUpTo=0,speakQueue=Promise.resolve();
  const queueSentences=final=>{
   const rest=reply.slice(spokenUpTo);
-  const parts=rest.match(/[^.!?…]+[.!?…]+/g)||(rest.trim().length>35?[rest]:[]);
+  const parts=rest.match(/[^.!?…]+[.!?…]+/g)||(rest.trim().length>24?[rest]:[]);
   let consumed=0;
   for(const part of parts){consumed+=part.length;const sentence=part.trim();if(sentence)speakQueue=speakQueue.then(()=>speakReply(sentence));}
   spokenUpTo+=consumed;
