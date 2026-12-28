@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { rateLimit } from "express-rate-limit";
 import crypto from "node:crypto";
 import { paymentConfig, createMercadoPagoCheckout, verifyMercadoPagoSignature, fetchMercadoPagoEvent, mpRequest } from "./payments.js";
-import { runCoreAgent, streamCoreAgent, runProAgent, streamProAgent, runAstraAgent, streamAstraAgent, aiConfig, FREE_KEY_ENVS } from "./agent.js";
+import { runCoreAgent, streamCoreAgent, runProAgent, streamProAgent, runAstraAgent, streamAstraAgent, aiConfig, FREE_KEY_ENVS, knowledgeReply } from "./agent.js";
 
 const app = express();
 const metrics={startedAt:new Date().toISOString(),requests:0,chatRequests:0,errors:0,feedback:{up:0,down:0},latencyMs:[]};
@@ -599,7 +599,7 @@ app.get("/api/health", (_req, res) => {
     paymentProvider: "mercado_pago",
     manualPix: true,
     naturalVoice: true,
-    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, defaultVoice: "francisca", voiceProsody: "pausas-naturais-rate-0.96", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:liquid+nemotron-lightning+openrouter-free", voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true
+    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, defaultVoice: "francisca", voiceProsody: "pausas-naturais-rate-0.96", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:liquid+nemotron-lightning+openrouter-free", voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true
   });
 });
 
@@ -897,6 +897,53 @@ app.post("/api/transcribe", voiceLimiter, async (req, res) => {
   try { return res.json({ text: await Promise.any(attempts.map(fn => fn())) }); }
   catch (e) { console.error("STT corrida falhou:", e?.errors?.map(x => x.message).join(" | ") || e?.message); }
   return res.status(503).json({ error: "Não consegui transcrever agora. Tente de novo." });
+});
+
+// Wixz AI: página simples de voz em /wixz. A chave fica só no servidor
+// (OPENROUTER_API_KEY já configurada no Render; AI_API_KEY aceita como apelido).
+const wixzLimiter = rateLimit({ windowMs: 60 * 1000, limit: 20, standardHeaders: "draft-7", legacyHeaders: false,
+  message: { error: "Muitas mensagens em pouco tempo. Aguarde um minuto." } });
+app.get("/wixz", (_req, res) => res.sendFile(path.join(publicDir, "wixz.html")));
+app.post("/api/wixz/chat", wixzLimiter, async (req, res) => {
+  const origin = req.get("origin") || req.get("referer") || "";
+  if (origin) {
+    try { const host = new URL(origin).host;
+      if (host !== req.get("host") && host !== "ia-academy-ai-core.onrender.com")
+        return res.status(403).json({ error: "Origem não permitida." });
+    } catch { return res.status(403).json({ error: "Origem não permitida." }); }
+  }
+  const raw = Array.isArray(req.body?.messages) ? req.body.messages.slice(-6) : [];
+  const messages = raw.filter(m => m && ["user", "assistant"].includes(m.role) && typeof m.content === "string")
+    .map(m => ({ role: m.role, content: m.content.slice(0, 1500) }));
+  if (!messages.length || messages.at(-1).role !== "user")
+    return res.status(400).json({ error: "Envie uma mensagem." });
+  const known = knowledgeReply(messages, true);
+  if (known) return res.json({ reply: known });
+  const key = process.env.AI_API_KEY || process.env.OPENROUTER_API_KEY;
+  if (!key) return res.status(503).json({ error: "A Wixz ainda não foi configurada no servidor." });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 14000);
+  try {
+    const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST", signal: controller.signal,
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json",
+        "HTTP-Referer": "https://ia-academy-ai-core.onrender.com/wixz", "X-Title": "Wixz AI" },
+      body: JSON.stringify({
+        model: "nvidia/nemotron-3.5-lightning:free",
+        models: ["nvidia/nemotron-3.5-lightning:free", "google/gemma-4-26b-a4b-it:free", "openrouter/free"],
+        messages: [{ role: "system", content: "Você é a Wixz AI, assistente de voz em português brasileiro. Responda exatamente o assunto perguntado, em no máximo 3 frases curtas e naturais, sem listas, sem markdown e sem emojis. Entenda fala picada ou errada pela intenção e continue a conversa. Não invente: se não souber, admita em uma frase. Saúde de animal: oriente veterinário e sinais de urgência, sem diagnosticar nem receitar remédio de gente." },
+          ...messages],
+        max_tokens: 300, temperature: 0.3, reasoning: { exclude: true, effort: "low" }
+      })
+    });
+    const data = await r.json().catch(() => ({}));
+    const reply = String(data.choices?.[0]?.message?.content || "").replace(/[#*_>`]/g, "").trim();
+    if (!r.ok || !reply) throw new Error("wixz " + r.status);
+    return res.json({ reply: reply.slice(0, 900) });
+  } catch (e) {
+    console.error("Wixz falhou:", e?.message);
+    return res.status(503).json({ error: "Não consegui responder agora. Tente de novo." });
+  } finally { clearTimeout(timer); }
 });
 
 app.use(express.static(publicDir, { maxAge: "1h", setHeaders(res, filePath) {

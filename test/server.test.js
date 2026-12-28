@@ -634,3 +634,25 @@ test("chamada ponta a ponta: ouvir transcrever responder falar, sem travar no te
   const { knowledgeReply } = await import("../server/agent.js");
   assert.match(knowledgeReply([{role:"user",content:"olá bom dia tudo bem"}], true), /como você tá/);
 });
+
+
+test("wixz ai: pagina voz pt-BR e rota limitada sem expor chave", async () => {
+  const fs = await import("node:fs");
+  const html = fs.readFileSync(new URL("../public/wixz.html", import.meta.url), "utf8");
+  for (const trecho of ["Wixz AI","SpeechRecognition","pt-BR","interimResults=true","speechSynthesis","onvoiceschanged","wakeLock","Limpar conversa","Mudo","15000","/api/wixz/chat","slice(-6)"])
+    assert.ok(html.includes(trecho), trecho);
+  assert.doesNotMatch(html, /OPENROUTER|AI_API_KEY|sk-/);
+  const { proc, base } = await startServer();
+  try {
+    const page = await fetch(base + "/wixz");
+    assert.equal(page.status, 200); assert.match(await page.text(), /Wixz AI/);
+    const r = await fetch(base + "/api/wixz/chat", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: [{ role: "user", content: "olá bom dia tudo bem" }] }) });
+    assert.equal(r.status, 200);
+    assert.match((await r.json()).reply, /como você tá/);
+    const bad = await fetch(base + "/api/wixz/chat", { method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "https://site-estranho.example" },
+      body: JSON.stringify({ messages: [{ role: "user", content: "oi" }] }) });
+    assert.equal(bad.status, 403);
+  } finally { proc.kill(); }
+});

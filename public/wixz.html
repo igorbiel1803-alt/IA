@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Wixz AI</title>
+<style>
+  *{box-sizing:border-box} body{margin:0;background:#0b0b0f;color:#f5f5f7;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100dvh;display:flex;flex-direction:column}
+  header{padding:20px;text-align:center} h1{margin:0;font-size:34px;letter-spacing:.5px}
+  main{flex:1;display:flex;flex-direction:column;align-items:center;gap:18px;padding:10px 20px 28px;max-width:720px;width:100%;margin:0 auto}
+  #falado,#resposta{width:100%;min-height:96px;background:#17171f;border:1px solid #2a2a36;border-radius:18px;padding:16px;font-size:24px;line-height:1.35;overflow-wrap:anywhere}
+  #resposta{background:#101820} .rotulo{font-size:14px;color:#9a9aad;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px}
+  #status{font-size:19px;color:#c9c9d6;min-height:28px;text-align:center}
+  #mic{width:132px;height:132px;border-radius:50%;border:0;background:#fff;color:#111;font-size:19px;font-weight:700;cursor:pointer;box-shadow:0 10px 34px rgba(255,255,255,.18)}
+  #mic.ouvindo{background:#ff4757;color:#fff;animation:pulso 1.1s infinite}
+  #mic.falando{background:#2ed573;color:#062b16}
+  @keyframes pulso{50%{transform:scale(1.06)}}
+  .acoes{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+  .acoes button{background:#1d1d28;color:#fff;border:1px solid #343444;border-radius:999px;padding:12px 20px;font-size:17px;cursor:pointer}
+  form{display:flex;gap:10px;width:100%} input{flex:1;background:#17171f;color:#fff;border:1px solid #343444;border-radius:14px;padding:14px;font-size:19px;min-width:0}
+  form button{background:#fff;color:#111;border:0;border-radius:14px;padding:0 20px;font-size:17px;font-weight:700}
+</style>
+</head>
+<body>
+<header><h1>Wixz AI</h1></header>
+<main>
+  <section id="falado" aria-live="polite"><div class="rotulo">Você falou</div><div id="faladoTexto">Toque no microfone e fale.</div></section>
+  <div id="status" role="status">Pronta para ouvir.</div>
+  <button id="mic" type="button" aria-label="Falar com a Wixz AI">Falar</button>
+  <section id="resposta" aria-live="polite"><div class="rotulo">Wixz AI</div><div id="respostaTexto">Oi! Pode falar.</div></section>
+  <div class="acoes">
+    <button id="mudo" type="button">Mudo: desligado</button>
+    <button id="limpar" type="button">Limpar conversa</button>
+  </div>
+  <form id="formTexto"><input id="texto" autocomplete="off" placeholder="Ou digite aqui" aria-label="Digite sua mensagem"><button type="submit">Enviar</button></form>
+</main>
+<script>
+const mic=document.getElementById('mic'),statusEl=document.getElementById('status');
+const faladoTexto=document.getElementById('faladoTexto'),respostaTexto=document.getElementById('respostaTexto');
+const mudoBtn=document.getElementById('mudo');
+let historico=[],ouvindo=false,falando=false,mudo=false,reconhecimento=null,wakeLock=null,vozPt=null;
+
+function status(t){statusEl.textContent=t;}
+function escolherVoz(){
+  const vozes=speechSynthesis.getVoices();
+  vozPt=vozes.find(v=>/pt[-_]BR/i.test(v.lang))||vozes.find(v=>/^pt/i.test(v.lang))||null;
+}
+if('speechSynthesis' in window){escolherVoz();speechSynthesis.onvoiceschanged=escolherVoz;}
+async function manterTelaAcesa(){
+  try{if('wakeLock' in navigator&&!wakeLock){wakeLock=await navigator.wakeLock.request('screen');
+    wakeLock.addEventListener('release',()=>{wakeLock=null;});}}catch(e){}
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')manterTelaAcesa();});
+
+function limparParaFalar(texto){
+  return String(texto||'').replace(/```[\s\S]*?```/g,' ').replace(/[#*_>`~]/g,' ')
+    .replace(/https?:\/\/\S+/g,' link na tela ').replace(/\s+/g,' ').trim();
+}
+function falar(texto){
+  const limpo=limparParaFalar(texto);
+  if(mudo||!limpo||!('speechSynthesis' in window)){status('Pronta para ouvir.');return;}
+  speechSynthesis.cancel();
+  const frases=limpo.match(/[^.!?…]+[.!?…]?/g)||[limpo];
+  falando=true;mic.classList.add('falando');mic.textContent='Parar';status('Wixz falando. Toque para interromper.');
+  let restantes=frases.length;
+  for(const frase of frases){
+    const u=new SpeechSynthesisUtterance(frase.trim());
+    u.lang='pt-BR';if(vozPt)u.voice=vozPt;u.rate=0.98;
+    u.onend=u.onerror=()=>{if(--restantes<=0){falando=false;mic.classList.remove('falando');mic.textContent='Falar';status('Pronta para ouvir.');}};
+    speechSynthesis.speak(u);
+  }
+}
+function pararFala(){if('speechSynthesis' in window)speechSynthesis.cancel();falando=false;mic.classList.remove('falando');}
+
+async function responder(texto){
+  historico.push({role:'user',content:texto});
+  status('Pensando…');
+  const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),15000);
+  try{
+    const r=await fetch('/api/wixz/chat',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({messages:historico.slice(-6)}),signal:ctl.signal});
+    const data=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(data.error||('Erro '+r.status));
+    const resposta=String(data.reply||'Não consegui responder agora.').trim();
+    historico.push({role:'assistant',content:resposta});
+    respostaTexto.textContent=resposta;
+    falar(resposta);
+  }catch(e){
+    const msg=e.name==='AbortError'?'Demorou demais e eu parei. Tente de novo.':'Não consegui responder agora. Confira a internet e tente de novo.';
+    respostaTexto.textContent=msg;status(msg);
+  }finally{clearTimeout(timer);}
+}
+
+function ouvir(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){status('Este navegador não ouve voz. Use o Chrome no Android ou digite abaixo.');return;}
+  manterTelaAcesa();
+  reconhecimento=new SR();
+  reconhecimento.lang='pt-BR';reconhecimento.interimResults=true;reconhecimento.continuous=false;reconhecimento.maxAlternatives=1;
+  let final='';
+  ouvindo=true;mic.classList.add('ouvindo');mic.textContent='Ouvindo';status('Ouvindo você… fale agora.');
+  reconhecimento.onresult=e=>{
+    let parcial='';
+    for(const r of e.results){if(r.isFinal)final+=r[0].transcript+' ';else parcial+=r[0].transcript+' ';}
+    faladoTexto.textContent=(final+parcial).trim()||'Ouvindo…';
+  };
+  reconhecimento.onerror=e=>{
+    ouvindo=false;mic.classList.remove('ouvindo');mic.textContent='Falar';
+    status(e.error==='not-allowed'?'Permita o microfone no Chrome para falar.':
+      e.error==='no-speech'?'Não ouvi nada. Toque e fale perto do celular.':
+      e.error==='aborted'?'Escuta cancelada.':'Não consegui ouvir agora. Tente de novo.');
+  };
+  reconhecimento.onend=()=>{
+    ouvindo=false;mic.classList.remove('ouvindo');mic.textContent='Falar';
+    const texto=final.trim();
+    if(texto){faladoTexto.textContent=texto;responder(texto);}
+  };
+  try{reconhecimento.start();}catch(e){status('Não consegui abrir o microfone. Tente de novo.');}
+}
+mic.onclick=()=>{
+  manterTelaAcesa();
+  if(falando){pararFala();ouvir();return;}       /* toque interrompe e ouve */
+  if(ouvindo){reconhecimento?.abort();return;} /* cancelar escuta */
+  ouvir();                                       /* nunca ouve enquanto fala */
+};
+mudoBtn.onclick=()=>{mudo=!mudo;mudoBtn.textContent='Mudo: '+(mudo?'ligado':'desligado');if(mudo)pararFala();};
+document.getElementById('limpar').onclick=()=>{
+  historico=[];pararFala();reconhecimento?.abort();
+  faladoTexto.textContent='Toque no microfone e fale.';respostaTexto.textContent='Conversa limpa. Pode falar.';status('Pronta para ouvir.');
+};
+document.getElementById('formTexto').onsubmit=e=>{
+  e.preventDefault();const input=document.getElementById('texto');const texto=input.value.trim();
+  if(!texto)return;input.value='';faladoTexto.textContent=texto;pararFala();responder(texto);
+};
+</script>
+</body>
+</html>
