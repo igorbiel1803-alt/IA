@@ -364,3 +364,13 @@ test("menu +: câmera/fotos/arquivos, criar imagem/vídeo honesto, plugins e pen
   const agent = await readFile(new URL("../server/agent.js", import.meta.url), "utf8");
   assert.match(agent, /image_url/); assert.match(agent, /nemotron-3\.5-super-vl:free/);
 });
+
+test("logo só nome IA Academy AI e princípios de IA boa no prompt", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  assert.match(html, /hero-name">IA Academy AI</);
+  assert.doesNotMatch(html, /Seu laboratório de ideias|O que vamos criar hoje|Inteligência criativa/);
+  const agent = await readFile(new URL("../server/agent.js", import.meta.url), "utf8");
+  for (const trecho of ["áudio picado", "Diga a verdade", "sem enrolação", "paciência e respeito", "não ajude a prejudicar ninguém"])
+    assert.ok(agent.includes(trecho), trecho);
+});
