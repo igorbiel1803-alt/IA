@@ -444,7 +444,7 @@ test("ligação rápida: STT JSON, TTS paralelo, fala por frase em streaming", a
   assert.doesNotMatch(index, /form\.append\("file"/);
   for (const trecho of ["now-lastLoud>400", "audioBitsPerSecond:16000", "queueSentences", "/api/chat/stream", "fetchTts", "callAudio=new Audio()"])
     assert.ok(html.includes(trecho), trecho);
-  for (const trecho of ['voice ? "nvidia/nemotron-3.5-lightning:free"', 'effort: voice ? "low"', 'max_tokens: voice ? 90', 'sort: "throughput"', "google/gemma-4-26b-a4b-it:free"])
+  for (const trecho of ['voice ? "nvidia/nemotron-3.5-lightning:free"', '"minimal"', 'max_tokens: voice ? 90', '"latency"', "google/gemma-4-26b-a4b-it:free"])
     assert.ok(agent.includes(trecho), trecho);
   assert.doesNotMatch(agent, /liquid\/lfm/); // modelo pequeno falava coisa com coisa
   assert.ok(index.includes("authCache"), "cache de auth");
@@ -672,4 +672,16 @@ test("menu restaurado e texto rapido sem voz por padrao", async () => {
   const agent = fs.readFileSync(new URL("../server/agent.js", import.meta.url), "utf8");
   assert.match(agent, /raceByTier/); // escada do plano mantida na corrida
   assert.match(html, /\.call-open\{border-radius:50%/); // voz so no botao circular da caixa
+});
+
+test("texto rapido: paralelo, cache e sem retry duplicado", async () => {
+  const fs = await import("node:fs");
+  const index = fs.readFileSync(new URL("../server/index.js", import.meta.url), "utf8");
+  const agent = fs.readFileSync(new URL("../server/agent.js", import.meta.url), "utf8");
+  const html = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  assert.match(index, /Promise\.all\(\[consumeChatQuota\(auth\).*searchContext\(v\)/s); // cota+memoria+pesquisa em paralelo
+  assert.match(index, /AbortSignal\.timeout\(2500\)/); // pesquisa com teto curto
+  assert.match(agent, /reserva: um modelo só/); // corrida falhou nao repete pedido inteiro
+  assert.match(html, /warmText/); // pre-aquece ao digitar
+  assert.doesNotMatch(html, /await persistMessage\('assistant',reply\)/); // salvar nao trava envio
 });

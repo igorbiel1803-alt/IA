@@ -114,7 +114,7 @@ async function authenticateRequest(req) {
   if (!user?.id) return null;
   const auth = { token, user };
   if (authCache.size >= 200) authCache.delete(authCache.keys().next().value);
-  authCache.set(cacheKey, { auth, exp: Date.now() + 60000 });
+  authCache.set(cacheKey, { auth, exp: Date.now() + 240000 });
   return auth;
 }
 
@@ -139,7 +139,7 @@ async function loadUserMemory(auth) {
   if (hit && hit.exp > Date.now()) return hit.rows;
   const rowsRaw = await supabaseUserRequest(auth, "user_memories?select=content&order=created_at.desc&limit=6");
   const rows = Array.isArray(rowsRaw) ? rowsRaw.map(row => String(row.content||"").slice(0,300)).filter(Boolean) : [];
-  memoryCache.set(auth.user.id, { rows, exp: Date.now() + 30000 });
+  memoryCache.set(auth.user.id, { rows, exp: Date.now() + 300000 });
   return rows;
 }
 
@@ -253,7 +253,7 @@ app.post("/api/memories", async (req, res) => {
       method: "POST", headers: { Prefer: "return=representation" },
       body: JSON.stringify({ user_id: auth.user.id, content })
     });
-    res.status(201).json({ memory: rows?.[0] || null });
+    memoryCache.delete(auth.user.id); res.status(201).json({ memory: rows?.[0] || null });
   } catch (error) { res.status(503).json({ error: error.message }); }
 });
 
@@ -263,7 +263,7 @@ app.delete("/api/memories/:id", async (req, res) => {
     if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
     if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) return res.status(400).json({ error: "Identificador inválido." });
     await supabaseUserRequest(auth, `user_memories?id=eq.${encodeURIComponent(req.params.id)}`, { method: "DELETE" });
-    res.json({ success: true });
+    memoryCache.delete(auth.user.id); res.json({ success: true });
   } catch (error) { res.status(503).json({ error: error.message }); }
 });
 
@@ -439,14 +439,13 @@ app.post("/api/feedback", async (req,res)=>{
 // Pesquisa web grátis real: Wikipedia (pt/en) + DuckDuckGo Instant Answers, com fontes.
 // Não é busca geral paga; quando não acha, diz a verdade em vez de inventar.
 async function webSearch(query){
-  const out=[];
-  try{const r=await fetch("https://pt.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=5&srsearch="+encodeURIComponent(query),{headers:{"User-Agent":"IAAcademyAI/1.0"},signal:AbortSignal.timeout(6000)});
-    const d=await r.json(); for(const it of d?.query?.search||[]) out.push({title:it.title,snippet:String(it.snippet||"").replace(/<[^>]+>/g,""),url:"https://pt.wikipedia.org/wiki/"+encodeURIComponent(it.title.replace(/ /g,"_")),source:"Wikipedia"});
-  }catch{}
-  try{const r=await fetch("https://api.duckduckgo.com/?format=json&no_html=1&skip_disambig=1&q="+encodeURIComponent(query),{signal:AbortSignal.timeout(6000)});
-    const d=await r.json(); if(d.AbstractText) out.unshift({title:d.Heading||query,snippet:d.AbstractText,url:d.AbstractURL||"",source:d.AbstractSource||"DuckDuckGo"});
-    for(const t of (d.RelatedTopics||[]).slice(0,4)) if(t.Text&&t.FirstURL) out.push({title:t.Text.slice(0,90),snippet:t.Text,url:t.FirstURL,source:"DuckDuckGo"});
-  }catch{}
+  // Wikipedia e DuckDuckGo em paralelo, teto curto: pesquisa nunca segura a resposta.
+  const wiki=(async()=>{const out=[];try{const r=await fetch("https://pt.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=5&srsearch="+encodeURIComponent(query),{headers:{"User-Agent":"IAAcademyAI/1.0"},signal:AbortSignal.timeout(2500)});
+    const d=await r.json(); for(const it of d?.query?.search||[]) out.push({title:it.title,snippet:String(it.snippet||"").replace(/<[^>]+>/g,""),url:"https://pt.wikipedia.org/wiki/"+encodeURIComponent(it.title.replace(/ /g,"_")),source:"Wikipedia"});}catch{} return out;})();
+  const duck=(async()=>{const out=[];try{const r=await fetch("https://api.duckduckgo.com/?format=json&no_html=1&skip_disambig=1&q="+encodeURIComponent(query),{signal:AbortSignal.timeout(2500)});
+    const d=await r.json(); if(d.AbstractText) out.push({title:d.Heading||query,snippet:d.AbstractText,url:d.AbstractURL||"",source:d.AbstractSource||"DuckDuckGo"});
+    for(const t of (d.RelatedTopics||[]).slice(0,4)) if(t.Text&&t.FirstURL) out.push({title:t.Text.slice(0,90),snippet:t.Text,url:t.FirstURL,source:"DuckDuckGo"});}catch{} return out;})();
+  const out=[...(await duck),...(await wiki)];
   const seen=new Set(); return out.filter(x=>x.url&&!seen.has(x.url)&&seen.add(x.url)).slice(0,6);
 }
 app.get("/api/search", async (req,res)=>{
@@ -599,7 +598,7 @@ app.get("/api/health", (_req, res) => {
     paymentProvider: "mercado_pago",
     manualPix: true,
     naturalVoice: true,
-    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, defaultVoice: "francisca", voiceProsody: "pausas-naturais-rate-0.96", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true
+    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, defaultVoice: "francisca", voiceProsody: "pausas-naturais-rate-0.96", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true
   });
 });
 
@@ -698,7 +697,10 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
       } catch (error) { sendV({ error: aiError(error).error }); }
       return res.end();
     }
-    metrics.chatRequests++; [quota, memories] = await Promise.all([consumeChatQuota(auth), v.memoryEnabled?loadUserMemory(auth).catch(() => []):Promise.resolve([])]);
+    metrics.chatRequests++;
+    let searchText = "";
+    [quota, memories, searchText] = await Promise.all([consumeChatQuota(auth), v.memoryEnabled?loadUserMemory(auth).catch(() => []):Promise.resolve([]), searchContext(v).catch(() => "")]);
+    v._searchText = searchText;
     if (!quota?.allowed) return res.status(429).json({
       error: `Você atingiu seu limite diário de ${quota?.daily_limit || 500} mensagens. Sua cota será renovada à meia-noite (horário de Brasília).`,
       used: quota?.used || 0, limit: quota?.daily_limit || 500
