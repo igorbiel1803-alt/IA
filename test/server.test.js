@@ -656,3 +656,20 @@ test("wixz ai: pagina voz pt-BR e rota limitada sem expor chave", async () => {
     assert.equal(bad.status, 403);
   } finally { proc.kill(); }
 });
+
+test("menu restaurado e texto rapido sem voz por padrao", async () => {
+  const fs = await import("node:fs");
+  const html = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  // Menu como era: marca, nova conversa, workspace, recentes simples, planos.
+  for (const trecho of ["IA Academy AI","Nova conversa","Assistente IA","Minha memória","Meus projetos","Conversas recentes","Planos e recursos avançados","Ver planos","Automático"])
+    assert.ok(html.includes(trecho), trecho);
+  assert.doesNotMatch(html, /Agente e estilo|nav-label">Favoritas/);
+  // Digitar responde rapido em streaming, sem voz; voz so na chamada tocada.
+  assert.match(html, /effort:\(effort==='profundo'\?'profundo':'rapido'\),voice:false/);
+  assert.match(html, /async function speakReply\(text\)\{if\(!callActive\)return;/);
+  const formHandler = html.slice(html.indexOf("form.onsubmit"), html.indexOf("/* Microfone"));
+  assert.doesNotMatch(formHandler, /speakReply|speechSynthesis|fetchTts/);
+  const agent = fs.readFileSync(new URL("../server/agent.js", import.meta.url), "utf8");
+  assert.match(agent, /raceByTier/); // escada do plano mantida na corrida
+  assert.match(html, /\.call-open\{border-radius:50%/); // voz so no botao circular da caixa
+});

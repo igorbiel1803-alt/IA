@@ -116,10 +116,15 @@ function buildRequest({ messages, projectContext = "", tier: inputTier = "defaul
   }
   const last = recent.at(-1)?.content || "";
   const longTask = last.length > 600 || /c[oó]digo|programa|explique|detalhe|passo a passo|redija|escreva um texto/i.test(last);
+  // Corrida de modelos bons respeitando a escada do plano (modelo não muda):
+  // Grátis Lightning, Plus Gemma 26B, Pro Gemma 31B, Ultra GLM 5.3 na frente.
+  const raceByTier = {
+    ultra: ["z-ai/glm-5.3:free", "google/gemma-4-31b-it:free", "prime-intellect/intellect-4:free"],
+    pro: ["google/gemma-4-31b-it:free", "google/gemma-4-26b-a4b-it:free", "nvidia/nemotron-3.5-lightning:free"],
+    plus: ["google/gemma-4-26b-a4b-it:free", "nvidia/nemotron-3.5-lightning:free", "openrouter/free"]
+  };
   const raceModels = config.provider === "openrouter" && !hasImage && !modelOverride && (voice || effort === "rapido" || tier === "free" || tier === "default")
-    ? (voice
-        ? ["nvidia/nemotron-3.5-lightning:free", "google/gemma-4-26b-a4b-it:free", "openrouter/free"]
-        : ["nvidia/nemotron-3.5-lightning:free", "google/gemma-4-26b-a4b-it:free", "openrouter/free"])
+    ? (raceByTier[tier] || ["nvidia/nemotron-3.5-lightning:free", "google/gemma-4-26b-a4b-it:free", "openrouter/free"])
     : null;
   return {
     config, raceModels,

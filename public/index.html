@@ -105,6 +105,8 @@ body{background:#000;font-size:17px}
 .composer{background:#111;border-color:#333}.composer:focus-within{border-color:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.12)}
 textarea{font-size:16.5px}.send{background:#fff;color:#000;box-shadow:none}
 .mic{width:43px;height:43px;flex:0 0 43px;border:1px solid #333;border-radius:12px;background:#1c1c1c;color:#fff;font-size:17px;transition:.2s}
+/* Voz só no botão circular ao lado do microfone/enviar, igual ChatGPT */
+.call-open{border-radius:50%;background:#fff;color:#000;border-color:#fff}.send{border-radius:50%}
 .mic:hover{border-color:#fff}.mic.listening{background:#fff;color:#000;animation:pulse 1s ease-in-out infinite}
 @keyframes pulse{50%{transform:scale(1.08)}}
 .product-plan{background:#0d0d0d}.product-plan.featured{border-color:#fff;box-shadow:0 0 30px rgba(255,255,255,.10)}
@@ -218,9 +220,10 @@ textarea{min-height:44px}
     <button class="nav-item" type="button" id="navProjects"><span class="nav-icon"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg></span> Meus projetos</button>
     <button class="nav-item hidden" type="button" id="navAdmin"><span class="nav-icon"><svg class="ic" aria-hidden="true"><use href="#i-settings"/></svg></span> Painel administrativo</button>
   </div>
-  <div><div class="nav-label">Favoritas</div><div id="favList"></div></div>
-  <div><div class="nav-label">Conversas recentes</div><input class="side-search" id="historySearch" type="search" placeholder="Buscar no histórico" aria-label="Buscar no histórico"><div id="recentList"></div></div>
-  <div><div class="nav-label">Agente e estilo</div>
+  <div class="hidden" id="favList"></div>
+  <div><div class="nav-label">Conversas recentes</div><input class="hidden" id="historySearch" type="search" aria-hidden="true" tabindex="-1"><div id="recentList"></div></div>
+  <!-- Menu como era: agente/estilo fora do menu; controles ocultos mantêm padrões (geral/objetivo/automático) -->
+  <div class="hidden" aria-hidden="true">
    <select class="side-select" id="agentSelect" aria-label="Agente especializado"><option value="geral">Assistente geral</option><option value="pesquisador">Agente pesquisador</option><option value="programador">Agente programador</option><option value="matematico">Agente matemático</option><option value="analista">Agente analista</option><option value="escritor">Agente escritor</option><option value="criativo">Agente criativo</option><option value="documentos">Agente de documentos</option><option value="dados">Agente de dados</option><option value="planejamento">Agente de planejamento</option><option value="suporte">Agente de suporte</option></select>
    <select class="side-select" id="personalitySelect" aria-label="Personalidade"><option value="objetivo">Objetivo</option><option value="profissional">Profissional</option><option value="tecnico">Técnico</option><option value="educativo">Educativo</option><option value="criativo">Criativo</option><option value="formal">Formal</option><option value="casual">Casual</option><option value="detalhado">Detalhado</option><option value="resumido">Resumido</option></select>
    <select class="side-select" id="languageSelect" aria-label="Idioma"><option value="auto">Idioma automático</option><option value="pt">Português</option><option value="en">English</option><option value="es">Español</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="it">Italiano</option></select>
@@ -353,17 +356,7 @@ async function loadRecentConversations(){renderFavorites();
   const button=document.createElement('button');button.type='button';button.className='nav-item';button.style.flex='1';button.style.minWidth='0';
   button.textContent=item.title||'Nova conversa';button.title=item.title||'Nova conversa';
   button.onclick=()=>loadConversation(item.id);
-  const ren=document.createElement('button');ren.type='button';ren.className='nav-item';ren.style.width='auto';ren.textContent='Renomear';ren.setAttribute('aria-label','Renomear conversa');
-  ren.onclick=async()=>{const title=prompt('Novo nome da conversa:',item.title||'');if(!title)return;const{error}=await authClient.from('conversations').update({title:title.slice(0,80)}).eq('id',item.id);toast(error?'Não consegui renomear.':'Conversa renomeada.');loadRecentConversations();};
-  const del=document.createElement('button');del.type='button';del.className='nav-item';del.style.width='auto';del.textContent='Excluir';del.setAttribute('aria-label','Excluir conversa');
-  del.onclick=async()=>{if(!confirm('Excluir esta conversa?'))return;const{error}=await authClient.from('conversations').update({archived_at:new Date().toISOString()}).eq('id',item.id);toast(error?'Não consegui excluir.':'Conversa excluída.');if(currentConversationId===item.id)newChat();loadRecentConversations();};
-  const fav=document.createElement('button');fav.type='button';fav.className='nav-item';fav.style.width='auto';
-  const isFav=()=>JSON.parse(localStorage.getItem('academy-favorites')||'[]').some(f=>f.id===item.id);
-  fav.textContent=isFav()?'Favorita':'Favoritar';fav.setAttribute('aria-label','Favoritar conversa');
-  fav.onclick=()=>{let favs=JSON.parse(localStorage.getItem('academy-favorites')||'[]');
-   favs=isFav()?favs.filter(f=>f.id!==item.id):[...favs,{id:item.id,title:item.title||'Nova conversa'}];
-   localStorage.setItem('academy-favorites',JSON.stringify(favs));renderFavorites();loadRecentConversations();};
-  row.append(button,fav,ren,del);list.appendChild(row);
+  row.append(button);list.appendChild(row);
  });
 }
 async function loadConversation(id){
@@ -581,7 +574,7 @@ document.querySelectorAll('[data-plan-id]').forEach(b=>b.addEventListener('click
 }));
 let userPlan='free';const PLAN_RANK={free:0,plus:1,pro:2,ultra:3};
 const PLAN_BADGE={free:'Grátis',plus:'Plus',pro:'Pro',ultra:'Ultra'};
-let catalog=[];let showAllModels=false;let effort=localStorage.getItem('academy-effort')||'equilibrado';
+let catalog=[];let showAllModels=false;let effort=localStorage.getItem('academy-effort')||'rapido'; /* texto rápido por padrão, igual ChatGPT */
 const FALLBACK_MODELS=[
  {id:'auto',label:'Automático',description:'Escolhe o melhor modelo do seu plano',minPlan:'free'},
  {id:'nemotron-lightning-free',label:'Nemotron 3.5 Lightning',description:'Entrada rápida para o dia a dia',minPlan:'free'},
@@ -689,7 +682,7 @@ form.onsubmit=async e=>{
  welcome.classList.add('hidden');cards.classList.add('hidden');input.value='';input.style.height='auto';
  const userBox=add('user',rawText||'Anexo enviado');
  sentAttachments.filter(a=>a.dataUrl).forEach(a=>{const img=document.createElement('img');img.className='attached';img.src=a.dataUrl;img.alt=a.name;userBox.appendChild(img);});
- history.push({role:'user',content:text.slice(0,12000)});send.disabled=true;persistMessage('user',text).catch(()=>{});const wait=add('assistant','Preparando resposta…');const payload=JSON.stringify({messages:history.slice(-8),projectContext:activeProjectContext,modelId:document.getElementById('modelSelect').value,effort,agent:document.getElementById('agentSelect').value,personality:document.getElementById('personalitySelect').value,language:document.getElementById('languageSelect').value,webSearch:document.getElementById('webSearchToggle').checked,memoryEnabled:document.getElementById('memoryToggle').checked,attachments:sentAttachments.filter(a=>a.dataUrl).map(a=>({name:a.name,type:a.type,dataUrl:a.dataUrl}))});
+ history.push({role:'user',content:text.slice(0,12000)});send.disabled=true;persistMessage('user',text).catch(()=>{});const wait=add('assistant','Preparando resposta…');const payload=JSON.stringify({messages:history.slice(-8),projectContext:activeProjectContext,modelId:document.getElementById('modelSelect').value,effort:(effort==='profundo'?'profundo':'rapido'),voice:false,agent:document.getElementById('agentSelect').value,personality:document.getElementById('personalitySelect').value,language:document.getElementById('languageSelect').value,webSearch:document.getElementById('webSearchToggle').checked,memoryEnabled:document.getElementById('memoryToggle').checked,attachments:sentAttachments.filter(a=>a.dataUrl).map(a=>({name:a.name,type:a.type,dataUrl:a.dataUrl}))});
  try{let reply='';try{callAbort=new AbortController();const r=await fetch('/api/chat/stream',{method:'POST',headers:await authHeaders(),body:payload,signal:callAbort.signal});if(!r.ok||!r.body)throw new Error(((await r.json().catch(()=>({}))).error)||('Erro '+r.status));const reader=r.body.getReader(),dec=new TextDecoder();let buf='';while(true){const {done,value}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});const parts=buf.split('\n\n');buf=parts.pop();for(const part of parts){if(!part.startsWith('data:'))continue;const data=JSON.parse(part.slice(5));if(data.error)throw new Error(data.error);if(data.delta){reply+=data.delta;wait.textContent=reply;chat.scrollTop=chat.scrollHeight;}}}if(!reply)throw new Error('Resposta vazia');}catch(streamErr){if(reply)throw streamErr;const r=await fetch('/api/chat',{method:'POST',headers:await authHeaders(),body:payload});const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||streamErr.message);reply=data.reply;wait.textContent=reply;}history.push({role:'assistant',content:reply});try{await persistMessage('assistant',reply);}catch(saveError){add('error','A resposta foi gerada, mas não pôde ser salva no histórico.');}}
  catch(err){wait.className='msg error';wait.textContent='Não foi possível concluir: '+err.message;history.pop();if(/entre na sua conta/i.test(err.message))authGate.classList.remove('hidden');}
  send.disabled=false;input.focus();
@@ -880,7 +873,7 @@ async function fetchTts(text){
   const blob=await r.blob();if(blob.size<500)throw new Error('tts vazio');return blob;
  }finally{clearTimeout(timer);}
 }
-async function speakReply(text){
+async function speakReply(text){if(!callActive)return; /* voz desligada por padrão: só na chamada que ele tocar */
  if(callMuted||!callActive)return;
  const clean=cleanSpeechText(text);
  if(!clean||clean===lastSpoken)return;
