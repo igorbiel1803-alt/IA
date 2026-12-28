@@ -524,7 +524,9 @@ app.get("/api/health", (_req, res) => {
     astraModel: astra.configured ? astra.model : null,
     paymentsEnabled: paymentConfig().enabled,
     paymentProvider: "mercado_pago",
-    manualPix: true
+    manualPix: true,
+    naturalVoice: Boolean(process.env.OPENROUTER_API_KEY),
+    voiceProvider: process.env.OPENROUTER_API_KEY ? "openrouter-free-tts" : null
   });
 });
 
@@ -633,6 +635,78 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
     send({ error: aiError(error).error });
   }
   res.end();
+});
+
+
+// Voz natural (sem voz do Google): TTS grátis do OpenRouter com a mesma chave
+// já configurada no Render. Sem chave/falha -> 503 e a tela usa a voz do aparelho.
+const ttsCache = new Map();
+const voiceLimiter = rateLimit({
+  windowMs: 60 * 1000, limit: 40, standardHeaders: "draft-7", legacyHeaders: false,
+  message: { error: "Muitas falas em pouco tempo. Aguarde um minuto." }
+});
+async function openRouterAudio(pathname, options) {
+  const key = process.env.OPENROUTER_API_KEY;
+  if (!key) { const e = new Error("Voz natural não configurada."); e.status = 503; throw e; }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 45000);
+  try {
+    return await fetch(`https://openrouter.ai/api/v1${pathname}`, {
+      ...options, signal: controller.signal,
+      headers: { Authorization: `Bearer ${key}`, "HTTP-Referer": "https://ia-academy-ai-core.onrender.com", "X-Title": "IA Academy AI", ...(options.headers || {}) }
+    });
+  } finally { clearTimeout(timer); }
+}
+app.post("/api/tts", voiceLimiter, async (req, res) => {
+  const auth = await authenticateRequest(req).catch(() => null);
+  if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
+  const text = typeof req.body?.text === "string" ? req.body.text.replace(/\s+/g, " ").trim().slice(0, 620) : "";
+  if (!text) return res.status(400).json({ error: "Texto vazio." });
+  const cacheKey = crypto.createHash("sha256").update(text).digest("hex");
+  const cached = ttsCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < 10 * 60 * 1000) {
+    res.set({ "Content-Type": cached.type, "Cache-Control": "private, max-age=600" });
+    return res.send(cached.buf);
+  }
+  const models = [process.env.TTS_MODEL || "fish-audio/s3-pro:free", "fish-audio/s2.1-pro-free:free"];
+  for (const model of [...new Set(models)]) {
+    try {
+      const r = await openRouterAudio("/audio/speech", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model, input: text, response_format: "mp3", speed: 1.02 })
+      });
+      const type = r.headers.get("content-type") || "";
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (!r.ok || !type.startsWith("audio/") || buf.length < 1000) continue;
+      if (ttsCache.size >= 50) ttsCache.delete(ttsCache.keys().next().value);
+      ttsCache.set(cacheKey, { buf, type, at: Date.now() });
+      res.set({ "Content-Type": type, "Cache-Control": "private, max-age=600", "X-Voice-Model": model });
+      return res.send(buf);
+    } catch { /* tenta o próximo modelo grátis */ }
+  }
+  return res.status(503).json({ error: "Voz natural indisponível agora." });
+});
+
+// Transcrição sem beep: a tela grava com MediaRecorder (sem o reconhecimento
+// do Google, que apita) e manda o áudio; STT grátis do OpenRouter transcreve.
+app.post("/api/transcribe", voiceLimiter, async (req, res) => {
+  const auth = await authenticateRequest(req).catch(() => null);
+  if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
+  const match = /^data:audio\/([a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i.exec(req.body?.audio || "");
+  if (!match || match[2].length > 6000000) return res.status(400).json({ error: "Áudio inválido ou muito grande." });
+  const ext = match[1].includes("mp4") || match[1].includes("m4a") ? "m4a" : match[1].includes("ogg") ? "ogg" : match[1].includes("wav") ? "wav" : "webm";
+  try {
+    const form = new FormData();
+    form.append("file", new Blob([Buffer.from(match[2], "base64")], { type: `audio/${match[1]}` }), `fala.${ext}`);
+    form.append("model", process.env.STT_MODEL || "fish-audio/transcribe-2-pro:free");
+    form.append("language", "pt");
+    const r = await openRouterAudio("/audio/transcriptions", { method: "POST", body: form });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || typeof data.text !== "string") throw new Error("stt");
+    return res.json({ text: data.text.trim() });
+  } catch {
+    return res.status(503).json({ error: "Não consegui transcrever agora. Tente de novo." });
+  }
 });
 
 app.use(express.static(publicDir));

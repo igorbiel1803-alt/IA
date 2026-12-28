@@ -412,3 +412,21 @@ test("voz natural pt-BR e resposta curta estilo direto", async () => {
   const index = await readFile(new URL("../server/index.js", import.meta.url), "utf8");
   assert.match(index, /voice: voice === true/);
 });
+
+test("voz natural sem Google e microfone sem beep", async () => {
+  const { proc, base } = await startServer();
+  try {
+    const h = await (await fetch(base + "/api/health")).json();
+    assert.equal(h.naturalVoice, false); // sem OPENROUTER_API_KEY no teste
+    for (const route of ["/api/tts", "/api/transcribe"]) {
+      const r = await fetch(base + route, { method: "POST",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: "oi" }) });
+      assert.equal(r.status, 401, route);
+    }
+    const html = await (await fetch(base + "/")).text();
+    for (const trecho of ["recordSpeech", "MediaRecorder", "getUserMedia", "/api/transcribe", "/api/tts", "sem beep", "name.includes('google'))n-=60"])
+      assert.ok(html.includes(trecho), trecho);
+    assert.doesNotMatch(html, /dictation=new SpeechRec/);
+    assert.doesNotMatch(html, /callRec=new SpeechRec/);
+  } finally { proc.kill(); }
+});
