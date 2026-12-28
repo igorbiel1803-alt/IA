@@ -84,7 +84,7 @@ let client = null; let clientKey = "";
 function getClient(config) {
   const cacheKey = `${config.provider}:${config.baseURL || ""}`;
   if (!client || clientKey !== cacheKey) {
-    client = new OpenAI({ apiKey: config.apiKey, baseURL: config.baseURL, timeout: 45000, maxRetries: 1 });
+    client = new OpenAI({ apiKey: config.apiKey, baseURL: config.baseURL, timeout: 30000, maxRetries: 0 });
     clientKey = cacheKey;
   }
   return client;
@@ -120,19 +120,20 @@ function buildRequest({ messages, projectContext = "", tier: inputTier = "defaul
           ? { role, content: [{ type: "text", text: content },
               ...attachments.map(a => ({ type: "image_url", image_url: { url: a.dataUrl } }))] }
           : { role, content })],
-      max_tokens: voice ? 180 : effort === "rapido" ? 300 : effort === "profundo" ? 1600 : (longTask ? 1200 : 500),
+      max_tokens: voice ? 220 : effort === "rapido" ? 300 : effort === "profundo" ? 1600 : (longTask ? 1200 : 500),
       temperature: effort === "profundo" ? 0.5 : 0.4,
       stream,
       // Escada: Grátis Lightning -> Plus Gemma 26B -> Pro Gemma 31B -> Ultra GLM 5.3.
       ...(config.provider === "openrouter"
-        ? { model: hasImage ? "nvidia/nemotron-3.5-super-vl:free" : (modelOverride || config.model),
-            models: [...new Set([hasImage ? "nvidia/nemotron-3.5-super-vl:free" : (modelOverride || config.model),
+        ? { model: hasImage ? "nvidia/nemotron-3.5-super-vl:free" : voice ? "z-ai/glm-5.3:free" : (modelOverride || config.model),
+            models: [...new Set([hasImage ? "nvidia/nemotron-3.5-super-vl:free" : voice ? "z-ai/glm-5.3:free" : (modelOverride || config.model),
+              ...(voice ? ["google/gemma-4-31b-it:free", "nvidia/nemotron-3.5-lightning:free"] : []),
               ...(hasImage ? ["google/gemma-4-26b-a4b-it:free"] : []),
               ...(tier === "ultra" || tier === "astra"
                 ? ["prime-intellect/intellect-4:free", "nvidia/nemotron-3.5-super-vl:free"]
                 : tier === "plus" ? ["nvidia/nemotron-3.5-lightning:free"]
                 : tier === "pro" ? ["nvidia/nemotron-3.5-lightning:free"] : ["liquid/lfm-3-1.7b:free", "openrouter/free"])])],
-            reasoning: { exclude: true } }
+            reasoning: { exclude: true, effort: effort === "profundo" ? "high" : effort === "rapido" ? "low" : "medium" } }
         : {})
     }
   };

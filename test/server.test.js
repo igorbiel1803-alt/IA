@@ -430,3 +430,17 @@ test("voz natural sem Google e microfone sem beep", async () => {
     assert.doesNotMatch(html, /callRec=new SpeechRec/);
   } finally { proc.kill(); }
 });
+
+test("ligação rápida: STT JSON, TTS paralelo, fala por frase em streaming", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  const index = await readFile(new URL("../server/index.js", import.meta.url), "utf8");
+  const agent = await readFile(new URL("../server/agent.js", import.meta.url), "utf8");
+  for (const trecho of ["input_audio: { data: match[2], format }", "Promise.any", "nemotron-3-nano-omni", "timeoutMs = 12000"])
+    assert.ok(index.includes(trecho), trecho);
+  assert.doesNotMatch(index, /form\.append\("file"/);
+  for (const trecho of ["now-lastLoud>700", "audioBitsPerSecond:32000", "queueSentences", "/api/chat/stream", "fetchTts", "callAudio=new Audio()"])
+    assert.ok(html.includes(trecho), trecho);
+  for (const trecho of ['voice ? "z-ai/glm-5.3:free"', 'effort: effort === "profundo" ? "high"'])
+    assert.ok(agent.includes(trecho), trecho);
+});
