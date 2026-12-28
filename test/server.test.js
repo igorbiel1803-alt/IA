@@ -417,7 +417,8 @@ test("voz natural sem Google e microfone sem beep", async () => {
   const { proc, base } = await startServer();
   try {
     const h = await (await fetch(base + "/api/health")).json();
-    assert.equal(h.naturalVoice, false); // sem OPENROUTER_API_KEY no teste
+    assert.equal(h.naturalVoice, true); // Edge TTS nao precisa de chave
+    assert.equal(h.voiceProvider, "edge-tts+fish-free");
     for (const route of ["/api/tts", "/api/transcribe"]) {
       const r = await fetch(base + route, { method: "POST",
         headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: "oi" }) });
@@ -439,14 +440,20 @@ test("ligação rápida: STT JSON, TTS paralelo, fala por frase em streaming", a
   for (const trecho of ["input_audio: { data: match[2], format }", "Promise.any", "nemotron-3-nano-omni", "timeoutMs = 12000"])
     assert.ok(index.includes(trecho), trecho);
   assert.doesNotMatch(index, /form\.append\("file"/);
-  for (const trecho of ["now-lastLoud>450", "audioBitsPerSecond:16000", "queueSentences", "/api/chat/stream", "fetchTts", "callAudio=new Audio()"])
+  for (const trecho of ["now-lastLoud>400", "audioBitsPerSecond:16000", "queueSentences", "/api/chat/stream", "fetchTts", "callAudio=new Audio()"])
     assert.ok(html.includes(trecho), trecho);
-  for (const trecho of ['voice ? "nvidia/nemotron-3.5-lightning:free"', 'effort: voice ? "low"', 'max_tokens: voice ? 120', 'sort: "throughput"'])
+  for (const trecho of ['voice ? "liquid/lfm-3-1.7b:free"', 'effort: voice ? "low"', 'max_tokens: voice ? 90', 'sort: "throughput"'])
     assert.ok(agent.includes(trecho), trecho);
   assert.ok(index.includes("authCache"), "cache de auth");
   assert.ok(html.includes("effort:'rapido',voice:true"), "voz rápida");
   assert.ok(html.includes("compressAudio"), "comprime áudio grande");
   assert.ok(index.includes('"/api/transcribe", express.json({ limit: "12mb" })'), "limite áudio 12mb");
+  // Correcoes voz nao sai / nao entende (2026-12-28 madrugada)
+  for (const trecho of ["pt-BR-FranciscaNeural", "edgeTts", "heygen/heygen-voice-1-turbo:free", 'voice: ""'])
+    assert.ok(index.includes(trecho), trecho);
+  assert.doesNotMatch(index, /speed: 1\.05/);
+  for (const trecho of ["WAV 16k sempre", "recognizeOnce", "rms>0.008", "ctl.abort(),2200"])
+    assert.ok(html.includes(trecho), trecho);
 });
 
 test("chamada tela cheia esfera, toque falar, camera/mudo/X, interrupcao barge-in", async () => {

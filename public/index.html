@@ -622,9 +622,9 @@ function recordSpeech(onStatus,maxMs=15000,sharedStream=null){
    if(analyser){const data=new Uint8Array(analyser.fftSize);analyser.getByteTimeDomainData(data);
     let sum=0;for(const v of data){const d=(v-128)/128;sum+=d*d;}
     const rms=Math.sqrt(sum/data.length);
-    if(rms>0.018){heard=true;lastLoud=Date.now();onStatus?.('Ouvindo você…');}}
+    if(rms>0.008){heard=true;lastLoud=Date.now();onStatus?.('Ouvindo você…');}}
    const now=Date.now();
-   if(heard&&now-lastLoud>450)finish();
+   if(heard&&now-lastLoud>400)finish();
    else if(!heard&&now-started>6000)finish();
    else if(now-started>maxMs)finish();
   },60);
@@ -648,16 +648,35 @@ async function compressAudio(blob){ /* mono 16kHz WAV: fala longa cabe sempre */
   v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);wstr(36,'data');v.setUint32(40,ch.length*2,true);
   for(let i=0;i<ch.length;i++){const x=Math.max(-1,Math.min(1,ch[i]));v.setInt16(44+i*2,x*32767,true);}
   const out=new Blob([wav],{type:'audio/wav'});
-  return out.size<blob.size||blob.size>300000?out:blob;
+  return out; /* WAV 16k sempre: formato que todo STT aceita (webm era recusado) */
  }catch(e){return blob;}
 }
+function recognizeOnce(){
+ return new Promise((resolve,reject)=>{
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){reject(new Error('sem reconhecimento'));return;}
+  voiceFallback('Fala de novo, estou ouvindo…');if(callActive)setCallState('listening','Fala de novo, estou ouvindo…');
+  const rec=new SR();rec.lang='pt-BR';rec.interimResults=false;rec.maxAlternatives=1;
+  const timer=setTimeout(()=>{try{rec.stop();}catch(e){}reject(new Error('tempo'));},9000);
+  rec.onresult=e=>{clearTimeout(timer);resolve((e.results[0][0].transcript||'').trim());};
+  rec.onerror=e=>{clearTimeout(timer);reject(new Error(e.error||'erro'));};
+  rec.onend=()=>clearTimeout(timer);
+  try{rec.start();}catch(e){clearTimeout(timer);reject(e);}
+ });
+}
 async function transcribeBlob(blob){
- if(blob.size>150000)blob=await compressAudio(blob);
+ blob=await compressAudio(blob);
  const dataUrl=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(blob);});
- const r=await fetch('/api/transcribe',{method:'POST',headers:await authHeaders(),body:JSON.stringify({audio:dataUrl})});
- const data=await r.json().catch(()=>({}));
- if(!r.ok)throw new Error(data.error||'Não consegui transcrever.');
- return (data.text||'').trim();
+ try{
+  const r=await fetch('/api/transcribe',{method:'POST',headers:await authHeaders(),body:JSON.stringify({audio:dataUrl})});
+  const data=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(data.error||'Não consegui transcrever.');
+  const text=(data.text||'').trim();if(text)return text;
+  throw new Error('vazio');
+ }catch(serverErr){
+  /* Servidor nao entendeu: reconhecimento do aparelho garante entender. */
+  return recognizeOnce();
+ }
 }
 let dictating=false;
 micBtn.onclick=async()=>{
@@ -746,9 +765,12 @@ function speakFallback(clean,seq){
  });
 }
 async function fetchTts(text){
- const r=await fetch('/api/tts',{method:'POST',headers:await authHeaders(),body:JSON.stringify({text})});
- if(!r.ok)throw new Error('tts '+r.status);
- return r.blob();
+ const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),2200);
+ try{
+  const r=await fetch('/api/tts',{method:'POST',headers:await authHeaders(),body:JSON.stringify({text}),signal:ctl.signal});
+  if(!r.ok)throw new Error('tts '+r.status);
+  return await r.blob();
+ }finally{clearTimeout(timer);}
 }
 async function speakReply(text){
  if(callMuted||!callActive)return;

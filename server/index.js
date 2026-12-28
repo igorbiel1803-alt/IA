@@ -539,8 +539,8 @@ app.get("/api/health", (_req, res) => {
     paymentsEnabled: paymentConfig().enabled,
     paymentProvider: "mercado_pago",
     manualPix: true,
-    naturalVoice: Boolean(process.env.OPENROUTER_API_KEY),
-    voiceProvider: process.env.OPENROUTER_API_KEY ? "openrouter-free-tts" : null, fastVoice: true, voiceUi: "fullscreen-orb-bargein", voiceModel: "nvidia/nemotron-3.5-lightning:free"
+    naturalVoice: true,
+    voiceProvider: "edge-tts+fish-free", fastVoice: true, voiceUi: "fullscreen-orb-bargein", voiceModel: "liquid/lfm-3-1.7b:free"
   });
 });
 
@@ -670,6 +670,18 @@ async function openRouterAudio(pathname, options, timeoutMs = 12000) {
     });
   } finally { clearTimeout(timer); }
 }
+async function edgeTts(text) {
+  const { MsEdgeTTS, OUTPUT_FORMAT } = await import("msedge-tts");
+  const tts = new MsEdgeTTS({ connectionTimeoutMs: 6000 });
+  await tts.setMetadata(process.env.EDGE_TTS_VOICE || "pt-BR-FranciscaNeural",
+    OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+  const { audioStream } = tts.toStream(text);
+  const chunks = [];
+  for await (const c of audioStream) chunks.push(c);
+  const buf = Buffer.concat(chunks);
+  if (buf.length < 500) throw new Error("edge tts vazio");
+  return { buf, type: "audio/mpeg", model: "edge-pt-BR-FranciscaNeural" };
+}
 app.post("/api/tts", voiceLimiter, async (req, res) => {
   const auth = await authenticateRequest(req).catch(() => null);
   if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
@@ -681,24 +693,42 @@ app.post("/api/tts", voiceLimiter, async (req, res) => {
     res.set({ "Content-Type": cached.type, "Cache-Control": "private, max-age=600" });
     return res.send(cached.buf);
   }
-  const models = [...new Set([process.env.TTS_MODEL || "fish-audio/s3-pro:free", "fish-audio/s2.1-pro-free:free"])];
-  // Corrida paralela: quem responder primeiro fala; timeout curto p/ fallback imediato.
-  try {
-    const winner = await Promise.any(models.map(async model => {
+  // Corrida real: Edge TTS pt-BR (sem chave) x Fish grátis x HeyGen grátis.
+  // Antes: timeout 2,5s + parametro speed derrubava tudo e a voz nao saia.
+  const attempts = [
+    () => edgeTts(text),
+    async () => {
       const r = await openRouterAudio("/audio/speech", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model, input: text, response_format: "mp3", speed: 1.05 })
-      }, 2500); // primeira frase: se voz natural nao vier rapido, voz aparelho fala
+        body: JSON.stringify({ model: process.env.TTS_MODEL || "fish-audio/s3-pro:free", input: text, voice: "", response_format: "mp3" })
+      }, 8000);
       const type = r.headers.get("content-type") || "";
       const buf = Buffer.from(await r.arrayBuffer());
-      if (!r.ok || !type.startsWith("audio/") || buf.length < 500) throw new Error("tts " + r.status);
-      return { buf, type, model };
-    }));
+      if (!r.ok || !type.startsWith("audio/") || buf.length < 500)
+        throw new Error("fish tts " + r.status + " " + buf.toString("utf8", 0, 160));
+      return { buf, type, model: "fish-audio/s3-pro:free" };
+    },
+    async () => {
+      const r = await openRouterAudio("/audio/speech", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: "heygen/heygen-voice-1-turbo:free", input: text, voice: "nadine", response_format: "mp3" })
+      }, 8000);
+      const type = r.headers.get("content-type") || "";
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (!r.ok || !type.startsWith("audio/") || buf.length < 500)
+        throw new Error("heygen tts " + r.status + " " + buf.toString("utf8", 0, 160));
+      return { buf, type, model: "heygen/heygen-voice-1-turbo:free" };
+    }
+  ];
+  try {
+    const winner = await Promise.any(attempts.map(fn => fn()));
     if (ttsCache.size >= 50) ttsCache.delete(ttsCache.keys().next().value);
     ttsCache.set(cacheKey, { buf: winner.buf, type: winner.type, at: Date.now() });
     res.set({ "Content-Type": winner.type, "Cache-Control": "private, max-age=600", "X-Voice-Model": winner.model });
     return res.send(winner.buf);
-  } catch { /* tela usa voz do aparelho na hora */ }
+  } catch (e) {
+    console.error("TTS corrida falhou:", e?.errors?.map(x => x.message).join(" | ") || e?.message);
+  }
   return res.status(503).json({ error: "Voz natural indisponível agora." });
 });
 
@@ -718,10 +748,10 @@ app.post("/api/transcribe", voiceLimiter, async (req, res) => {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: process.env.STT_MODEL || "fish-audio/transcribe-2-pro:free",
           input_audio: { data: match[2], format }, language: "pt", temperature: 0 })
-      }, 6000);
+      }, 9000);
       const data = await r.json().catch(() => ({}));
       const text = cleanText(data.text);
-      if (!r.ok || !text) throw new Error("stt fish " + r.status);
+      if (!r.ok || !text) throw new Error("stt fish " + r.status + " " + JSON.stringify(data).slice(0,160));
       return text;
     },
     async () => {
@@ -732,10 +762,10 @@ app.post("/api/transcribe", voiceLimiter, async (req, res) => {
             { type: "text", text: "Transcreva exatamente o áudio em português. Responda só com a transcrição, sem comentários." },
             { type: "input_audio", input_audio: { data: match[2], format } }] }],
           max_tokens: 160, temperature: 0, reasoning: { exclude: true } })
-      }, 6000);
+      }, 9000);
       const data = await r.json().catch(() => ({}));
       const text = cleanText(data.choices?.[0]?.message?.content);
-      if (!r.ok || !text) throw new Error("stt reserva " + r.status);
+      if (!r.ok || !text) throw new Error("stt reserva " + r.status + " " + JSON.stringify(data).slice(0,160));
       return text;
     }
   ];
