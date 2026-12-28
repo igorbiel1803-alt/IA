@@ -921,29 +921,35 @@ app.post("/api/wixz/chat", wixzLimiter, async (req, res) => {
   if (known) return res.json({ reply: known });
   const key = process.env.AI_API_KEY || process.env.OPENROUTER_API_KEY;
   if (!key) return res.status(503).json({ error: "A Wixz ainda não foi configurada no servidor." });
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 14000);
+  const systemMsg = { role: "system", content: "Você é a Wixz AI, assistente de voz em português brasileiro. Responda exatamente o assunto perguntado, em no máximo 3 frases curtas e naturais, sem listas, sem markdown e sem emojis. Entenda fala picada ou errada pela intenção e continue a conversa. Não invente: se não souber, admita em uma frase. Saúde de animal: oriente veterinário e sinais de urgência, sem diagnosticar nem receitar remédio de gente." };
+  const attempt = async model => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    try {
+      const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST", signal: controller.signal,
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json",
+          "HTTP-Referer": "https://ia-academy-ai-core.onrender.com/wixz", "X-Title": "Wixz AI" },
+        body: JSON.stringify({ model, messages: [systemMsg, ...messages],
+          max_tokens: 300, temperature: 0.3, reasoning: { exclude: true, effort: "low" } })
+      });
+      const data = await r.json().catch(() => ({}));
+      const reply = String(data.choices?.[0]?.message?.content || "").replace(/[#*_>`]/g, "").trim();
+      if (!r.ok || !reply) throw new Error(model + " " + r.status + " " + JSON.stringify(data).slice(0, 120));
+      return reply;
+    } finally { clearTimeout(timer); }
+  };
   try {
-    const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-      method: "POST", signal: controller.signal,
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json",
-        "HTTP-Referer": "https://ia-academy-ai-core.onrender.com/wixz", "X-Title": "Wixz AI" },
-      body: JSON.stringify({
-        model: "nvidia/nemotron-3.5-lightning:free",
-        models: ["nvidia/nemotron-3.5-lightning:free", "google/gemma-4-26b-a4b-it:free", "openrouter/free"],
-        messages: [{ role: "system", content: "Você é a Wixz AI, assistente de voz em português brasileiro. Responda exatamente o assunto perguntado, em no máximo 3 frases curtas e naturais, sem listas, sem markdown e sem emojis. Entenda fala picada ou errada pela intenção e continue a conversa. Não invente: se não souber, admita em uma frase. Saúde de animal: oriente veterinário e sinais de urgência, sem diagnosticar nem receitar remédio de gente." },
-          ...messages],
-        max_tokens: 300, temperature: 0.3, reasoning: { exclude: true, effort: "low" }
-      })
-    });
-    const data = await r.json().catch(() => ({}));
-    const reply = String(data.choices?.[0]?.message?.content || "").replace(/[#*_>`]/g, "").trim();
-    if (!r.ok || !reply) throw new Error("wixz " + r.status);
+    const reply = await Promise.any([
+      attempt("nvidia/nemotron-3.5-lightning:free"),
+      attempt("google/gemma-4-26b-a4b-it:free"),
+      attempt("openrouter/free")
+    ]);
     return res.json({ reply: reply.slice(0, 900) });
   } catch (e) {
-    console.error("Wixz falhou:", e?.message);
+    console.error("Wixz falhou:", e?.errors?.map(x => x.message).join(" | ") || e?.message);
     return res.status(503).json({ error: "Não consegui responder agora. Tente de novo." });
-  } finally { clearTimeout(timer); }
+  }
 });
 
 app.use(express.static(publicDir, { maxAge: "1h", setHeaders(res, filePath) {

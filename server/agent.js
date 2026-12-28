@@ -260,7 +260,7 @@ export function knowledgeReply(messages, voice = false) {
   const math = mathReply(last, key);
   if (math) return math;
   // Capitais e definições.
-  const cap = key.match(/capital d[eo] ([a-z ]+)$/);
+  const cap = key.match(/capital d[aeo] ([a-z ]+)$/);
   if (cap && CAPITAIS[cap[1].trim()]) return `A capital de ${cap[1].trim()} é ${CAPITAIS[cap[1].trim()]}.`;
   const def = key.match(/^(?:o que e|o que significa|defina|explique) ([a-z ]+)$/);
   if (def) { const term = def[1].trim().replace(/^(um|uma|o|a) /, ""); if (DEFINICOES[term]) return DEFINICOES[term]; }
