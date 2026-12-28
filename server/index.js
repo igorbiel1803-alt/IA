@@ -598,7 +598,7 @@ app.get("/api/health", (_req, res) => {
     paymentProvider: "mercado_pago",
     manualPix: true,
     naturalVoice: true,
-    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "pausas-naturais-rate-0.96", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true
+    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "pausas-naturais-rate-0.96", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true
   });
 });
 
@@ -883,7 +883,7 @@ app.post("/api/transcribe", voiceLimiter, async (req, res) => {
       const r = await openRouterAudio("/audio/transcriptions", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: process.env.STT_MODEL || "fish-audio/transcribe-2-pro:free",
-          input_audio: { data: match[2], format }, language: "pt", temperature: 0, prompt: "Português do Brasil, fala informal e picada. Nomes prováveis: IA Academy AI, ChatGPT, WhatsApp, Mercado Pago, Pix, Igor. Transcreva o que foi dito." })
+          input_audio: { data: match[2], format }, language: "pt", temperature: 0, prompt: "Português do Brasil, fala informal, picada e possivelmente longe ou baixa; recupere as palavras pelo contexto sem inventar. Nomes prováveis: IA Academy AI, ChatGPT, WhatsApp, Mercado Pago, Pix, Igor. Transcreva o que foi dito." })
       }, 6000);
       const data = await r.json().catch(() => ({}));
       const text = cleanText(data.text);
@@ -895,7 +895,7 @@ app.post("/api/transcribe", voiceLimiter, async (req, res) => {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
           messages: [{ role: "user", content: [
-            { type: "text", text: "Transcreva o áudio em português do Brasil, mesmo com fala picada ou errada. Nomes prováveis: IA Academy AI, ChatGPT, WhatsApp, Mercado Pago, Pix, Igor. Responda só com a transcrição, sem comentários." },
+            { type: "text", text: "Transcreva o áudio em português do Brasil, mesmo com fala picada, errada, longe ou baixa; recupere pelo contexto sem inventar. Nomes prováveis: IA Academy AI, ChatGPT, WhatsApp, Mercado Pago, Pix, Igor. Responda só com a transcrição, sem comentários." },
             { type: "input_audio", input_audio: { data: match[2], format } }] }],
           max_tokens: 160, temperature: 0, reasoning: { exclude: true } })
       }, 6000);

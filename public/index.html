@@ -697,53 +697,107 @@ function voiceFallback(msg){voiceNotice.textContent=msg;}
 const canRecord=Boolean(navigator.mediaDevices?.getUserMedia&&window.MediaRecorder);
 let activeStop=null;
 function stopRecording(){if(activeStop){const s=activeStop;activeStop=null;s();}}
-/* Grava até silêncio (0,7s depois de falar), máx. 20s. Sem som do sistema. */
-function recordSpeech(onStatus,maxMs=15000,sharedStream=null){
+/* Ouvido de longe: ganho automático do aparelho + reforço no navegador,
+   redução de ruído/eco, VAD adaptativo e transcrição no servidor.
+   Sem reconhecimento do Google e sem beep. */
+const FAR_MIC_CONSTRAINTS={echoCancellation:{ideal:true},noiseSuppression:{ideal:true},autoGainControl:{ideal:true},voiceIsolation:{ideal:true},channelCount:{ideal:1},sampleRate:{ideal:48000}};
+async function getFarMicStream(){
+ try{return await navigator.mediaDevices.getUserMedia({audio:FAR_MIC_CONSTRAINTS});}
+ catch(e){
+  if(e?.name==='NotAllowedError'||e?.name==='SecurityError')throw e;
+  return navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}});
+ }
+}
+function recordSpeech(onStatus,maxMs=20000,sharedStream=null){
  return new Promise(async(resolve,reject)=>{
   let stream=sharedStream;
-  try{if(!stream)stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1,sampleRate:16000}});}
+  try{if(!stream)stream=await getFarMicStream();}
   catch(e){reject(new Error('Permita o microfone no navegador para falar.'));return;}
   const mime=['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg;codecs=opus'].find(m=>MediaRecorder.isTypeSupported?.(m))||'';
-  const rec=new MediaRecorder(stream,{...(mime?{mimeType:mime}:{}),audioBitsPerSecond:16000});
   const chunks=[];let heard=false,lastLoud=Date.now(),started=Date.now(),done=false;
-  let ctx,analyser;
-  try{ctx=new(window.AudioContext||window.webkitAudioContext)();analyser=ctx.createAnalyser();analyser.fftSize=512;
-   ctx.createMediaStreamSource(stream).connect(analyser);ctx.resume?.().catch(()=>{});}catch(e){heard=true;}
+  let ctx,analyser,recordStream=stream,makeup=null,noiseFloor=0.004,candidateFrames=0,segmentExtended=false;
+  try{
+   ctx=new(window.AudioContext||window.webkitAudioContext)({sampleRate:48000});
+   const source=ctx.createMediaStreamSource(stream);
+   const highpass=ctx.createBiquadFilter();highpass.type='highpass';highpass.frequency.value=75;highpass.Q.value=0.7;
+   const presence=ctx.createBiquadFilter();presence.type='peaking';presence.frequency.value=3000;presence.Q.value=0.8;presence.gain.value=3;
+   const compressor=ctx.createDynamicsCompressor();compressor.threshold.value=-48;compressor.knee.value=24;compressor.ratio.value=4;compressor.attack.value=0.003;compressor.release.value=0.25;
+   makeup=ctx.createGain();makeup.gain.value=2.4; /* reforço inicial para voz de longe */
+   analyser=ctx.createAnalyser();analyser.fftSize=1024;analyser.smoothingTimeConstant=0.35;
+   const destination=ctx.createMediaStreamDestination();
+   source.connect(highpass);highpass.connect(presence);presence.connect(compressor);compressor.connect(makeup);makeup.connect(analyser);makeup.connect(destination);
+   recordStream=destination.stream;
+   ctx.resume?.().catch(()=>{});
+  }catch(e){analyser=null;recordStream=stream;}
+  const rec=new MediaRecorder(recordStream,{...(mime?{mimeType:mime}:{}),audioBitsPerSecond:48000});
   const finish=()=>{if(done)return;done=true;clearInterval(timer);
    try{if(rec.state!=='inactive')rec.stop();}catch(e){}
    if(!sharedStream)stream.getTracks().forEach(t=>t.stop());ctx?.close?.().catch(()=>{});};
   activeStop=finish;
   const timer=setInterval(()=>{
-   if(analyser){const data=new Uint8Array(analyser.fftSize);analyser.getByteTimeDomainData(data);
-    let sum=0;for(const v of data){const d=(v-128)/128;sum+=d*d;}
+   if(analyser){
+    const data=new Uint8Array(analyser.fftSize);analyser.getByteTimeDomainData(data);
+    let sum=0,peak=0;for(const v of data){const d=(v-128)/128;sum+=d*d;peak=Math.max(peak,Math.abs(d));}
     const rms=Math.sqrt(sum/data.length);
-    if(rms>0.008){heard=true;lastLoud=Date.now();onStatus?.('Ouvindo você…');}}
+    const freq=new Uint8Array(analyser.frequencyBinCount);analyser.getByteFrequencyData(freq);
+    const binHz=(ctx.sampleRate||48000)/analyser.fftSize;let voiceEnergy=0,totalEnergy=0;
+    for(let i=0;i<freq.length;i++){const hz=i*binHz,e=(freq[i]/255)**2;if(hz>=80&&hz<=8000)totalEnergy+=e;if(hz>=250&&hz<=3800)voiceEnergy+=e;}
+    const voiceRatio=totalEnergy?voiceEnergy/totalEnergy:0;
+    /* Limiar baixo, mas preso ao ruído do ambiente: escuta longe sem
+       disparar com ventilador/TV. Fala fraca precisa cair na faixa da voz. */
+    const threshold=Math.min(0.018,Math.max(0.0035,noiseFloor*2.4));
+    const candidate=(rms>threshold&&voiceRatio>0.38&&peak>threshold*1.8)||rms>threshold*3;
+    if(candidate){
+     candidateFrames++;
+     if(candidateFrames>=2||rms>threshold*3){heard=true;lastLoud=Date.now();onStatus?.('Ouvindo você…');}
+    }else{
+     candidateFrames=0;
+     if(!heard||Date.now()-lastLoud>1200)noiseFloor=Math.min(0.02,noiseFloor*0.95+rms*0.05);
+    }
+    if(makeup&&ctx){
+     const wanted=rms<0.012?5:rms<0.03?3.6:rms>0.28?1.1:2.4;
+     makeup.gain.setTargetAtTime(wanted,ctx.currentTime,0.12); /* ganho automático extra, sem estourar */
+    }
+   }
    const now=Date.now();
-   if(heard&&now-lastLoud>400)finish();
-   else if(!heard&&now-started>6000)finish();
-   else if(now-started>maxMs)finish();
+   if(heard&&now-lastLoud>900)finish(); /* pausa maior: não corta quem fala de longe/picado */
+   else if(!heard&&now-started>10000)finish();
+   else if(now-started>maxMs){
+    if(heard&&now-lastLoud<900&&!segmentExtended){segmentExtended=true;started=now;onStatus?.('Ouvindo você… continue falando.');} /* segmento contínuo */
+    else finish();
+   }
   },60);
-  rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
-  rec.onstop=()=>{activeStop=null;resolve(heard?new Blob(chunks,{type:rec.mimeType||mime||'audio/webm'}):null);};
-  rec.onerror=()=>{activeStop=null;if(!sharedStream)stream.getTracks().forEach(t=>t.stop());reject(new Error('Não consegui gravar. Tente de novo.'));};
-  rec.start(250);onStatus?.('Ouvindo… fale agora.');
+  rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);}; /* segmentos de 200ms */
+  rec.onstop=()=>{activeStop=null;resolve(heard||!analyser?new Blob(chunks,{type:rec.mimeType||mime||'audio/webm'}):null);};
+  rec.onerror=()=>{activeStop=null;if(!sharedStream)stream.getTracks().forEach(t=>t.stop());ctx?.close?.().catch(()=>{});reject(new Error('Não consegui gravar. Tente de novo.'));};
+  rec.start(200);onStatus?.('Ouvindo de longe… pode falar.');
  });
 }
-async function compressAudio(blob){ /* mono 16kHz WAV: fala longa cabe sempre */
+async function compressAudio(blob){ /* limpa, reforça voz longe e manda WAV mono 16kHz */
  try{
   const buf=await blob.arrayBuffer();
   const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return blob;
   const ctx=new AC();const decoded=await ctx.decodeAudioData(buf.slice(0));ctx.close().catch(()=>{});
-  const rate=16000,len=Math.min(Math.ceil(decoded.duration*rate),rate*30);
-  const off=new OfflineAudioContext(1,len,rate);const src=off.createBufferSource();src.buffer=decoded;src.connect(off.destination);src.start();
+  const rate=16000,len=Math.min(Math.ceil(decoded.duration*rate),rate*45);
+  const off=new OfflineAudioContext(1,len,rate);const src=off.createBufferSource();src.buffer=decoded;
+  const highpass=off.createBiquadFilter();highpass.type='highpass';highpass.frequency.value=75;highpass.Q.value=0.7;
+  const presence=off.createBiquadFilter();presence.type='peaking';presence.frequency.value=3000;presence.Q.value=0.8;presence.gain.value=3;
+  const compressor=off.createDynamicsCompressor();compressor.threshold.value=-48;compressor.knee.value=24;compressor.ratio.value=4;compressor.attack.value=0.003;compressor.release.value=0.25;
+  src.connect(highpass);highpass.connect(presence);presence.connect(compressor);compressor.connect(off.destination);src.start();
   const rendered=await off.startRendering();const ch=rendered.getChannelData(0);
-  const wav=new ArrayBuffer(44+ch.length*2),v=new DataView(wav);
+  let peak=0,sum=0;for(const x of ch){peak=Math.max(peak,Math.abs(x));sum+=x*x;}
+  const rms=Math.sqrt(sum/Math.max(1,ch.length));
+  const gain=Math.max(0.7,Math.min(6,0.12/Math.max(rms,0.001),0.92/Math.max(peak,0.001))); /* normaliza voz baixa, teto anti-estouro */
+  const win=Math.floor(rate*0.02),trimAt=Math.max(0.004,peak*0.05);let first=0,last=ch.length;
+  for(let i=0;i<ch.length;i+=win){let e=0;for(let j=i;j<Math.min(i+win,ch.length);j++)e+=ch[j]*ch[j];if(Math.sqrt(e/win)>trimAt){first=Math.max(0,i-Math.floor(rate*0.3));break;}}
+  for(let i=ch.length-win;i>=0;i-=win){let e=0;for(let j=i;j<Math.min(i+win,ch.length);j++)e+=ch[j]*ch[j];if(Math.sqrt(e/win)>trimAt){last=Math.min(ch.length,i+win+Math.floor(rate*0.3));break;}}
+  const outLen=Math.max(1,last-first);
+  const wav=new ArrayBuffer(44+outLen*2),v=new DataView(wav);
   const wstr=(o,t)=>{for(let i=0;i<t.length;i++)v.setUint8(o+i,t.charCodeAt(i));};
-  wstr(0,'RIFF');v.setUint32(4,36+ch.length*2,true);wstr(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
-  v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);wstr(36,'data');v.setUint32(40,ch.length*2,true);
-  for(let i=0;i<ch.length;i++){const x=Math.max(-1,Math.min(1,ch[i]));v.setInt16(44+i*2,x*32767,true);}
-  const out=new Blob([wav],{type:'audio/wav'});
-  return out; /* WAV 16k sempre: formato que todo STT aceita (webm era recusado) */
+  wstr(0,'RIFF');v.setUint32(4,36+outLen*2,true);wstr(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+  v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);wstr(36,'data');v.setUint32(40,outLen*2,true);
+  for(let i=0;i<outLen;i++){const x=Math.tanh(ch[first+i]*gain);v.setInt16(44+i*2,x*32767,true);}
+  return new Blob([wav],{type:'audio/wav'}); /* WAV 16k sempre: formato que todo STT aceita (webm era recusado) */
  }catch(e){return blob;}
 }
 
@@ -765,7 +819,7 @@ async function transcribeBlob(blob){
   throw new Error('vazio');
  }catch(serverErr){
   /* Erro visível: nada de ouvir de novo escondido (a pessoa já falou). */
-  throw new Error('Não consegui transcrever agora. Fale de novo, perto do celular.');
+  throw new Error('Não consegui transcrever agora. Fale de novo, pode ser de longe.');
  }
 }
 let dictating=false;
@@ -776,7 +830,7 @@ micBtn.onclick=async()=>{
  dictating=true;micBtn.classList.add('listening');
  try{
   const blob=await recordSpeech(msg=>voiceFallback(msg));
-  if(!blob){voiceFallback('Não ouvi nada. Toque no microfone e fale perto do celular.');}
+  if(!blob){voiceFallback('Não ouvi nada. Toque no microfone e pode falar de longe.');}
   else{voiceFallback('Transcrevendo…');const text=await transcribeBlob(blob);
    if(text){input.value=(input.value?input.value+' ':'')+text;input.dispatchEvent(new Event('input'));voiceFallback('');}
    else voiceFallback('Não entendi. Tente de novo.');}
@@ -931,21 +985,21 @@ async function listenCall(){
  if(!callActive||callMuted||callBusy||callListening)return;
  callListening=true;const mySeq=++callListenSeq;setCallState('listening','Ouvindo você…');
  try{
-  const blob=await recordSpeech(msg=>setCallState('listening',msg),12000,null);if(mySeq!==callListenSeq)return;callListening=false;
+  const blob=await recordSpeech(msg=>setCallState('listening',msg),25000,null);if(mySeq!==callListenSeq)return;callListening=false;
   if(!callActive||callMuted||callBusy)return;
   if(!blob){
-   if(++callErrors>=3){voiceTranscript.textContent='Não consegui ouvir. Fale perto do celular ou encerre e tente de novo.';setCallState('','Toque para falar');return;}
+   if(++callErrors>=3){voiceTranscript.textContent='Não consegui ouvir. Pode falar de longe ou encerre e tente de novo.';setCallState('','Toque para falar');return;}
    return listenCall();
   }
   setCallState('','Entendendo…');
   const text=await transcribeBlob(blob);
   if(mySeq!==callListenSeq||!callActive||callMuted)return;
   if(text){callErrors=0;voiceTranscript.textContent=text;voiceTurn(text);return;}
-  if(++callErrors>=3){voiceTranscript.textContent='Ouvi, mas não entendi o áudio. Fale de novo, perto do celular.';setCallState('','Toque para falar');return;}
+  if(++callErrors>=3){voiceTranscript.textContent='Ouvi, mas não entendi o áudio. Fale de novo, pode ser de longe.';setCallState('','Toque para falar');return;}
   listenCall();
  }catch(e){if(mySeq!==callListenSeq)return;callListening=false;
   if(!callActive||callMuted)return;
-  if(++callErrors>=3){voiceTranscript.textContent='Não consegui ouvir. Fale de novo, perto do celular.';setCallState('','Ouvindo você…');callErrors=0;return listenCall();}
+  if(++callErrors>=3){voiceTranscript.textContent='Não consegui ouvir. Fale de novo, pode ser de longe.';setCallState('','Ouvindo você…');callErrors=0;return listenCall();}
   voiceTranscript.textContent='Não ouvi direito, fala de novo.';return listenCall();
  }
 }

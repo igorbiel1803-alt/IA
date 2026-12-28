@@ -442,7 +442,7 @@ test("ligação rápida: STT JSON, TTS paralelo, fala por frase em streaming", a
   for (const trecho of ["input_audio: { data: match[2], format }", "Promise.any", "nemotron-3-nano-omni", "timeoutMs = 12000"])
     assert.ok(index.includes(trecho), trecho);
   assert.doesNotMatch(index, /form\.append\("file"/);
-  for (const trecho of ["now-lastLoud>400", "audioBitsPerSecond:16000", "queueSentences", "/api/chat/stream", "fetchTts", "callAudio=new Audio()"])
+  for (const trecho of ["now-lastLoud>900", "audioBitsPerSecond:48000", "queueSentences", "/api/chat/stream", "fetchTts", "callAudio=new Audio()"])
     assert.ok(html.includes(trecho), trecho);
   for (const trecho of ['voice ? "nvidia/nemotron-3.5-lightning:free"', '"minimal"', 'max_tokens: voice ? 90', '"latency"', "google/gemma-4-26b-a4b-it:free"])
     assert.ok(agent.includes(trecho), trecho);
@@ -456,7 +456,7 @@ test("ligação rápida: STT JSON, TTS paralelo, fala por frase em streaming", a
     assert.ok(index.includes(trecho), trecho);
   assert.doesNotMatch(index, /fish-audio\/s3-pro|heygen-voice/); // sem corrida de vozes: só Edge escolhida
   assert.doesNotMatch(index, /speed: 1\.05/);
-  for (const trecho of ["WAV 16k sempre", "transcribeBlob", "rms>0.008", "ctl.abort(),9000"])
+  for (const trecho of ["WAV 16k sempre", "transcribeBlob", "noiseFloor*2.4", "ctl.abort(),9000"])
     assert.ok(html.includes(trecho), trecho);
 });
 
@@ -527,7 +527,7 @@ test("fala errada/picada: alternativas SR, correcao nomes, intencao no prompt", 
   const agent = await readFile(new URL("../server/agent.js", import.meta.url), "utf8");
   for (const trecho of ["fixHeard", "transcribeBlob", "recordSpeech"]) assert.ok(html.includes(trecho), trecho);
   assert.doesNotMatch(html, /SpeechRecognition|speechSynthesis/);
-  for (const trecho of ["garbledSpeech: true", "fala informal e picada", "IA Academy AI, ChatGPT"]) assert.ok(index.includes(trecho), trecho);
+  for (const trecho of ["garbledSpeech: true", "fala informal, picada e possivelmente longe ou baixa", "IA Academy AI, ChatGPT"]) assert.ok(index.includes(trecho), trecho);
   for (const trecho of ["fala errada", "NUNCA culpe a pessoa", "4500"]) assert.ok(agent.includes(trecho), trecho);
 });
 
@@ -700,4 +700,27 @@ test("melhor voz gratis e limite com novo chat", async () => {
   assert.doesNotMatch(html, /SpeechRecognition|speechSynthesis/); // sem reconhecimento nem voz do Google na IA Academy
   assert.match(html, /callListenSeq/); // novo chat nao trava a chamada
   assert.match(index, /micNoGoogle: true/);
+});
+
+
+test("ouvido de longe: ganho, ruido/eco, VAD adaptativo e segmentos", async () => {
+  const fs = await import("node:fs");
+  const html = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  const index = fs.readFileSync(new URL("../server/index.js", import.meta.url), "utf8");
+  for (const trecho of ["FAR_MIC_CONSTRAINTS","voiceIsolation:{ideal:true}","autoGainControl:{ideal:true}",
+      "noiseSuppression:{ideal:true}","echoCancellation:{ideal:true}","createDynamicsCompressor",
+      "makeup.gain.setTargetAtTime","noiseFloor*2.4","voiceRatio>0.38","now-lastLoud>900",
+      "segmento contínuo","rec.start(200)","audioBitsPerSecond:48000","normaliza voz baixa",
+      "Ouvindo de longe… pode falar","recordSpeech(msg=>setCallState('listening',msg),25000,null)"])
+    assert.ok(html.includes(trecho), trecho);
+  assert.doesNotMatch(html, /SpeechRecognition|speechSynthesis|perto do celular/);
+  assert.match(index, /farHearing: true/);
+  assert.match(index, /possivelmente longe ou baixa/);
+  const { proc, base } = await startServer();
+  try {
+    const h = await (await fetch(base + "/api/health")).json();
+    assert.equal(h.farHearing, true);
+    assert.equal(h.hearing, "far-mic-agc-noise-echo-adaptive-vad");
+    assert.equal(h.micNoGoogle, true);
+  } finally { proc.kill(); }
 });
