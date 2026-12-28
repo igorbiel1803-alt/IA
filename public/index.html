@@ -714,7 +714,7 @@ function recordSpeech(onStatus,maxMs=15000,sharedStream=null){
   const chunks=[];let heard=false,lastLoud=Date.now(),started=Date.now(),done=false;
   let ctx,analyser;
   try{ctx=new(window.AudioContext||window.webkitAudioContext)();analyser=ctx.createAnalyser();analyser.fftSize=512;
-   ctx.createMediaStreamSource(stream).connect(analyser);}catch(e){}
+   ctx.createMediaStreamSource(stream).connect(analyser);ctx.resume?.().catch(()=>{});}catch(e){heard=true;}
   const finish=()=>{if(done)return;done=true;clearInterval(timer);
    try{if(rec.state!=='inactive')rec.stop();}catch(e){}
    if(!sharedStream)stream.getTracks().forEach(t=>t.stop());ctx?.close?.().catch(()=>{});};
@@ -784,8 +784,8 @@ async function transcribeBlob(blob){
   const text=(data.text||'').trim();if(text)return text;
   throw new Error('vazio');
  }catch(serverErr){
-  /* Servidor nao entendeu: reconhecimento do aparelho garante entender. */
-  return recognizeOnce();
+  /* Erro visível: nada de ouvir de novo escondido (a pessoa já falou). */
+  throw new Error('Não consegui transcrever agora. Fale de novo, perto do celular.');
  }
 }
 let dictating=false;
@@ -895,11 +895,11 @@ async function speakReply(text){
   if(!blob&&seq===speechSeq&&callActive&&!callMuted){setCallState('speaking','Preparando a voz natural…');blob=await fetchTts(chunks[i]).catch(()=>null);}
   if(i+1<chunks.length)nextFetch=fetchTts(chunks[i+1]).catch(()=>null);
   if(seq!==speechSeq||callMuted||!callActive)return;
-  if(!blob){voiceTranscript.textContent=chunks[i]+' (a voz natural demorou agora; toque em Testar voz)';continue;}
+  if(!blob){setCallState('','Voz não saiu agora. Toque em Testar voz.');voiceTranscript.textContent=chunks[i];continue;}
   try{
    if(callAudioUrl)URL.revokeObjectURL(callAudioUrl);
    callAudioUrl=URL.createObjectURL(blob);callAudio.src=callAudioUrl;
-   await new Promise((resolve,reject)=>{speechDone=resolve;callAudio.onended=resolve;callAudio.onerror=reject;callAudio.play().catch(reject);});
+   await new Promise((resolve,reject)=>{speechDone=resolve;callAudio.onended=resolve;callAudio.onerror=reject;setTimeout(resolve,20000);callAudio.play().catch(reject);}); /* watchdog: nunca travar a chamada */
   }catch(e){if(seq===speechSeq&&callActive&&!callMuted)voiceTranscript.textContent='A voz natural foi bloqueada. Aumente o volume e toque em Testar voz.';}
  }
  if(speechDone)speechDone=null;
@@ -928,13 +928,13 @@ function interruptCall(){
  setCallState('listening','Ouvindo você…');listenCall();
 }
 async function voiceTurn(text){
- const turn=++callTurnSeq;callBusy=true;voiceTranscript.textContent='Você: '+text;setCallState('','Pensando…');
+ const turn=++callTurnSeq;callBusy=true;lastSpoken='';voiceTranscript.textContent='Você: '+text;setCallState('','Pensando…');
  welcome.classList.add('hidden');add('user',text);history.push({role:'user',content:text});
  persistMessage('user',text).catch(()=>{});
  let reply='',spokenUpTo=0,speakQueue=Promise.resolve();
  const queueSentences=final=>{
   const rest=reply.slice(spokenUpTo);
-  const parts=rest.match(/[^.!?…]+[.!?…]+/g)||(!final&&rest.trim().length>=28?[rest.slice(0,rest.lastIndexOf(' ',70)>30?rest.lastIndexOf(' ',70):rest.length)]:[]);
+  const parts=rest.match(/[^.!?…]+[.!?…]+/g)||[]; /* só frase completa: cortar no meio quebrava a fala */
   let consumed=0;
   for(const part of parts){consumed+=part.length;const sentence=part.trim();if(sentence)speakQueue=speakQueue.then(()=>speakReply(sentence));}
   spokenUpTo+=consumed;
@@ -955,7 +955,7 @@ async function voiceTurn(text){
   history.push({role:'assistant',content:reply});add('assistant',reply);
   persistMessage('assistant',reply).catch(()=>{});
   voiceTranscript.textContent=reply;
-  await speakQueue;
+  await Promise.race([speakQueue,new Promise(r=>setTimeout(r,30000))]);
  }catch(err){if(turn!==callTurnSeq||err.name==='AbortError')return;voiceTranscript.textContent='Não foi possível concluir: '+err.message;if(!reply)history.pop();}
  if(turn!==callTurnSeq)return;callAbort=null;stopBargeIn();callBusy=false;
  if(callActive&&!callMuted)listenCall();
@@ -971,7 +971,7 @@ async function listenCall(){
    if(!callActive||callMuted||callBusy)return;
    if(heard){callErrors=0;voiceTranscript.textContent=heard;voiceTurn(heard);return;}
   }catch(srErr){if(!callActive||callMuted)return;}
-  const blob=await recordSpeech(msg=>setCallState('listening',msg),12000,callStream);callListening=false;
+  const blob=await recordSpeech(msg=>setCallState('listening',msg),12000,null);callListening=false;
   if(!callActive||callMuted||callBusy)return;
   if(!blob){
    if(++callErrors>=3){voiceTranscript.textContent='Não consegui ouvir. Fale perto do celular ou encerre e tente de novo.';setCallState('','Toque para falar');return;}
@@ -981,7 +981,7 @@ async function listenCall(){
   const text=await transcribeBlob(blob);
   if(!callActive||callMuted)return;
   if(text){callErrors=0;voiceTranscript.textContent=text;voiceTurn(text);return;}
-  if(++callErrors>=3){voiceTranscript.textContent='Não entendi o áudio. Encerre e tente de novo.';setCallState('','Toque para falar');return;}
+  if(++callErrors>=3){voiceTranscript.textContent='Ouvi, mas não entendi o áudio. Fale de novo, perto do celular.';setCallState('','Toque para falar');return;}
   listenCall();
  }catch(e){callListening=false;
   if(!callActive||callMuted)return;
@@ -1001,7 +1001,7 @@ callBtn.onclick=async()=>{unlockVoice();warmVoice();
  if(!authSession){voiceFallback('Entre na sua conta para usar a chamada de voz.');authGate.classList.remove('hidden');return;}
  if(!canRecord){voiceFallback('Seu aparelho/navegador não suporta chamada de voz aqui. Tente o Chrome atualizado ou use o chat digitando.');return;}
  fetch('/api/health',{cache:'no-store'}).catch(()=>{});callActive=true;callListening=false;
- try{callStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1,sampleRate:16000}});}catch(e){callActive=false;voiceFallback('Permita o microfone no navegador para falar.');return;}callMuted=false;callErrors=0;lastSpoken='';voiceMute.setAttribute('aria-pressed','false');voiceMute.innerHTML='<svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg>';
+ callStream=null; /* microfone sob demanda: stream aberto travava o reconhecimento no Android */callMuted=false;callErrors=0;lastSpoken='';voiceMute.setAttribute('aria-pressed','false');voiceMute.innerHTML='<svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg>';
  voiceTranscript.textContent='';voiceCall.classList.remove('hidden');
  setCallState('listening','Ouvindo você…');listenCall();
 };

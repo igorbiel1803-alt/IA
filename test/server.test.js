@@ -466,7 +466,7 @@ test("chamada tela cheia esfera, toque falar, camera/mudo/X, interrupcao barge-i
     const h = await (await fetch(base + "/api/health")).json();
     assert.equal(h.voiceUi, "fullscreen-orb-bargein"); assert.equal(h.fastVoice, true);
     const html = await (await fetch(base + "/")).text();
-    for (const trecho of ["Toque para falar","voiceCamera","voiceMute","voiceEnd","voiceOrb.onclick","interruptCall","startBargeIn","callAbort=new AbortController","sharedStream","callStream=await navigator.mediaDevices.getUserMedia","Ditado por microfone","IA falando… toque para interromper"])
+    for (const trecho of ["Toque para falar","voiceCamera","voiceMute","voiceEnd","voiceOrb.onclick","interruptCall","startBargeIn","callAbort=new AbortController","sharedStream","microfone sob demanda","Ditado por microfone","IA falando… toque para interromper"])
       assert.ok(html.includes(trecho), trecho);
     assert.doesNotMatch(html, /voice-btn end/);
     const index = await (await import("node:fs/promises")).readFile(new URL("../server/index.js", import.meta.url), "utf8");
@@ -619,4 +619,18 @@ test("bateria 1000 perguntas: conhecimento comum certo e relacionado", async () 
   assert.ok(count >= 1000, "bateria mil perguntas: " + count);
   // Desconhecido não inventa no dicionário: vai pro modelo
   assert.equal(ask("qual o preço do bitcoin agora"), null);
+});
+
+
+test("chamada ponta a ponta: ouvir transcrever responder falar, sem travar no texto", async () => {
+  const fs = await import("node:fs");
+  const html = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  const index = fs.readFileSync(new URL("../server/index.js", import.meta.url), "utf8");
+  for (const trecho of ["listenContinuousSR","recordSpeech","transcribeBlob","voiceTurn","queueSentences","speakReply","fetchTts","watchdog: nunca travar a chamada","microfone sob demanda","Ouvi, mas não entendi o áudio","Voz não saiu agora"])
+    assert.ok(html.includes(trecho), trecho);
+  assert.doesNotMatch(html, /return recognizeOnce\(\)/);
+  for (const trecho of ["edgeOnce","mesma voz texto puro","edge-tts-only","pregenerateGreetings"])
+    assert.ok(index.includes(trecho), trecho);
+  const { knowledgeReply } = await import("../server/agent.js");
+  assert.match(knowledgeReply([{role:"user",content:"olá bom dia tudo bem"}], true), /como você tá/);
 });

@@ -751,9 +751,9 @@ async function openRouterAudio(pathname, options, timeoutMs = 12000) {
 const EDGE_VOICES = { francisca: "pt-BR-FranciscaNeural", antonio: "pt-BR-AntonioNeural", thalita: "pt-BR-ThalitaNeural" };
 function validVoice(v) { return EDGE_VOICES[v] ? v : "francisca"; }
 const EDGE_PROSODY = {
-  francisca: { rate: 0.96, pitch: "+1Hz", volume: 100 },
-  antonio: { rate: 0.97, pitch: "-1Hz", volume: 100 },
-  thalita: { rate: 0.96, pitch: "+1Hz", volume: 100 }
+  francisca: { rate: "-4%", pitch: "+0Hz", volume: 100 },
+  antonio: { rate: "-3%", pitch: "+0Hz", volume: 100 },
+  thalita: { rate: "-4%", pitch: "+0Hz", volume: 100 }
 };
 // Pausas naturais: respira na vírgula e entre frases, sem cortar a prosódia.
 function naturalSsml(text) {
@@ -765,22 +765,33 @@ function naturalSsml(text) {
     .replace(/(:)\s+/g, '$1<break time="180ms"/> ')
     .replace(/([.!?…])\s+(?=[A-ZÀ-Ú0-9"“])/g, '$1<break time="280ms"/> ');
 }
-async function edgeTts(text, voice = "francisca") {
-  voice = validVoice(voice);
+async function edgeOnce(text, voice, natural) {
   const { MsEdgeTTS, OUTPUT_FORMAT } = await import("msedge-tts");
   const tts = new MsEdgeTTS({ connectionTimeoutMs: 3000, synthesisTimeoutMs: 9000 });
   const voiceName = EDGE_VOICES[voice];
   await tts.setMetadata(voiceName,
-    OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
-  const { audioStream } = tts.toStream(naturalSsml(text), EDGE_PROSODY[voice]);
+    OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+  const { audioStream } = natural
+    ? tts.toStream(naturalSsml(text), EDGE_PROSODY[voice])
+    : tts.toStream(String(text || "").replace(/\s+/g, " ").trim());
   const chunks = [];
   await Promise.race([
     (async () => { for await (const c of audioStream) chunks.push(c); })(),
-    new Promise((_, reject) => setTimeout(() => reject(new Error("edge tts timeout")), 6000))
+    new Promise((_, reject) => setTimeout(() => reject(new Error("edge tts timeout")), 7000))
   ]);
   const buf = Buffer.concat(chunks);
   if (buf.length < 500) throw new Error("edge tts vazio");
-  return { buf, type: "audio/mpeg", model: "edge-" + voiceName };
+  return { buf, type: "audio/mpeg", model: "edge-" + voiceName + (natural ? "-natural" : "-plain") };
+}
+async function edgeTts(text, voice = "francisca") {
+  voice = validVoice(voice);
+  try { return await edgeOnce(text, voice, true); }
+  catch (e) {
+    // SSML/prosódia recusada não pode deixar a chamada só no texto:
+    // repete na MESMA voz Edge, texto puro (formato já provado ao vivo).
+    console.error("Edge natural falhou, mesma voz texto puro:", voice, e?.message);
+    return edgeOnce(text, voice, false);
+  }
 }
 async function synthesizeTts(text, voice = "francisca") {
   voice = validVoice(voice);
@@ -803,9 +814,7 @@ async function synthesizeTts(text, voice = "francisca") {
   return entry;
 }
 // Saudações pré-geradas na voz escolhida: resposta comum sai do cache, sem esperar rede.
-const GREETING_PHRASES = ["Oi! Pode falar.", "Tudo bem também! E você?", "Oi, Igor. Minha voz está funcionando.",
-  "Bom dia! Como posso ajudar?", "Boa tarde! Como posso ajudar?", "Boa noite! Como posso ajudar?",
-  "De nada!", "Estou bem! Como posso ajudar?"];
+const GREETING_PHRASES = ["Oi! Pode falar.", "Tudo bem, e como você tá?", "Oi, Igor. Minha voz está funcionando."];
 let greetingWarmBusy = false;
 async function pregenerateGreetings(voice = "francisca") {
   if (greetingWarmBusy) return;
@@ -912,5 +921,4 @@ app.use((error, _req, res, _next) => {
 
 app.listen(port, () => {
   console.log(`IA Academy AI Core listening on port ${port} (aiConfigured=${aiConfig().configured}, provider=${aiConfig().provider})`);
-  if (process.env.NODE_ENV !== "test") pregenerateGreetings("francisca").catch(() => {});
 });
