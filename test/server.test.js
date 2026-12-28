@@ -119,7 +119,7 @@ test("modelos, planos, admin e pagamentos desligados", async () => {
     assert.ok(models.models.some(m => m.id === "gemma-4-31b" && m.minPlan === "pro"));
     assert.ok(models.models.some(m => m.id === "glm-5-3-ultra" && m.minPlan === "ultra"));
     const plans = await (await fetch(base + "/api/plans")).json();
-    assert.deepEqual(plans.plans.map(p => p.price_brl_cents), [0, 3990, 7990, 12990]);
+    assert.deepEqual(plans.plans.map(p => p.price_brl_cents), [0, 2990, 5990, 9990]);
     assert.equal((await fetch(base + "/api/admin/overview")).status, 401);
     const checkout = await fetch(base + "/api/payments/checkout", { method: "POST",
       headers: { "Content-Type": "application/json" }, body: JSON.stringify({ planId: "plus" }) });
@@ -181,7 +181,7 @@ test("Mercado Pago simulado: checkout Pix/cartão, webhook assinado libera, dupl
         return res.end(JSON.stringify({ id: "pref-1", init_point: "https://mp.example/pix" }));
       }
       if (req.url === "/v1/payments/123") return res.end(JSON.stringify({
-        id: 123, status: paymentStatus, transaction_amount: 79.9,
+        id: 123, status: paymentStatus, transaction_amount: 59.9,
         external_reference: `${userId}:pro`, date_last_updated: "2026-12-27T20:00:00Z" }));
       if (req.url.startsWith("/rest/v1/payment_events")) {
         if (seen.has(body.provider_event_id)) return res.end("[]");
@@ -216,7 +216,7 @@ test("Mercado Pago simulado: checkout Pix/cartão, webhook assinado libera, dupl
     const card = await (await fetch(base + "/api/payments/checkout", { method: "POST", headers: auth,
       body: JSON.stringify({ planId: "pro", method: "card" }) })).json();
     assert.equal(card.checkoutUrl, "https://mp.example/assinar"); assert.equal(card.recurring, true);
-    assert.equal(mpCalls[0][1].auto_recurring.transaction_amount, 79.9);
+    assert.equal(mpCalls[0][1].auto_recurring.transaction_amount, 59.9);
     const pix = await (await fetch(base + "/api/payments/checkout", { method: "POST", headers: auth,
       body: JSON.stringify({ planId: "plus", method: "pix" }) })).json();
     assert.equal(pix.checkoutUrl, "https://mp.example/pix"); assert.equal(pix.recurring, false);
@@ -244,9 +244,9 @@ test("Pix manual: Assinar abre WhatsApp com plano/preço/e-mail, sem chave Pix n
   assert.match(html, /Quero assinar o plano/);
   assert.match(html, /Meu e-mail é/);
   assert.match(html, /Me passa a chave Pix/);
-  assert.match(html, /Academy Plus',price:'R\$ 39,90'/);
-  assert.match(html, /Academy Pro',price:'R\$ 79,90'/);
-  assert.match(html, /Academy Ultra',price:'R\$ 129,90'/);
+  assert.match(html, /Academy Plus',price:'R\$ 29,90'/);
+  assert.match(html, /Academy Pro',price:'R\$ 59,90'/);
+  assert.match(html, /Academy Ultra',price:'R\$ 99,90'/);
   assert.match(html, /Para assinar, primeiro entre na sua conta/);
   assert.doesNotMatch(html, /payMethod/);
   assert.match(html, /id="adminActivate"/); assert.match(html, /id="adminUsers"/);
@@ -545,7 +545,7 @@ test("projeto oficial: agentes, idiomas, pesquisa, feedback, xlsx/pptx, acoes ch
     assert.ok(index.includes(t), t);
   for (const t of ["AGENTS","PERSONALITIES","LANGS","agente programador"])
     assert.ok(agent.includes(t), t);
-  assert.match(html, /R\$ 39,90/); assert.match(html, /R\$ 79,90/); assert.match(html, /R\$ 129,90/);
+  assert.match(html, /R\$ 29,90/); assert.match(html, /R\$ 59,90/); assert.match(html, /R\$ 99,90/);
   const { proc, base } = await startServer();
   try {
     const h = await (await fetch(base + "/api/health")).json();

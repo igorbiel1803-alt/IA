@@ -65,9 +65,9 @@ const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY ||
 
 export const PLAN_CATALOG = [
   { id: "free", display_name: "Gratuito", price_brl_cents: 0, daily_message_limit: 500, model_id: "nemotron-lightning-free", active: true },
-  { id: "plus", display_name: "Academy Plus", price_brl_cents: 3990, daily_message_limit: 2000, model_id: "gemma-4-26b", active: true },
-  { id: "pro", display_name: "Academy Pro", price_brl_cents: 7990, daily_message_limit: 5000, model_id: "gemma-4-31b", active: true },
-  { id: "ultra", display_name: "Academy Ultra", price_brl_cents: 12990, daily_message_limit: 10000, model_id: "glm-5-3-ultra", active: true }
+  { id: "plus", display_name: "Academy Plus", price_brl_cents: 2990, daily_message_limit: 2000, model_id: "gemma-4-26b", active: true },
+  { id: "pro", display_name: "Academy Pro", price_brl_cents: 5990, daily_message_limit: 5000, model_id: "gemma-4-31b", active: true },
+  { id: "ultra", display_name: "Academy Ultra", price_brl_cents: 9990, daily_message_limit: 10000, model_id: "glm-5-3-ultra", active: true }
 ];
 const PLAN_RANK = { free: 0, plus: 1, pro: 2, ultra: 3 };
 // Somente modelos desta lista podem ser pedidos pelo navegador; o plano é conferido no servidor.

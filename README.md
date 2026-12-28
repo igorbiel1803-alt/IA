@@ -49,7 +49,7 @@ A chave da API deve existir somente nas variáveis de ambiente do servidor. Nunc
 - Cadastro, login, logout e recuperação de senha com Supabase Auth.
 - Banco Supabase conectado ao projeto `IA Academy AI` (região São Paulo).
 - Conversas e mensagens persistidas por usuário; histórico recente aparece na barra lateral.\n- Memória privada controlada pelo usuário: criar/listar/apagar registros, com até 12 itens recentes usados como contexto em novas respostas.\n- Workspace de projetos: criar, listar, atualizar e apagar projetos; abrir um projeto injeta seu contexto no chat.\n- API de catálogo de planos (`GET /api/plans`) e rotas autenticadas de memória (`/api/memories`).
-- Catálogo de planos com os preços mensais definidos: Plus R$ 39,90, Pro R$ 79,90 e Ultra R$ 129,90.
+- Catálogo de planos com os preços mensais definidos: Plus R$ 29,90, Pro R$ 59,90 e Ultra R$ 99,90.
 - Cota Free de **500 mensagens por dia por conta**, renovada à meia-noite no horário de Brasília. Há também proteção anti-abuso de 60 solicitações por minuto por IP.
 - A função de cota é aplicada no banco, não aceita um plano informado pelo navegador. O usuário não pode alterar seu próprio plano nem promover a própria conta a administrador.
 - Escada: Grátis Nemotron 3.5 Lightning, Plus Gemma 4 26B, Pro Gemma 4 31B pago, Ultra GLM 5.3 grátis com reservas INTELLECT-4 e Nemotron 3.5 Super VL.

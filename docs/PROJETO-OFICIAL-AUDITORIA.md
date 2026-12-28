@@ -1,6 +1,6 @@
 # IA Academy AI — Auditoria do Projeto Oficial (2026-12-28)
 
-Preços mantidos (escolha posterior de Igor): Plus R$ 39,90, Pro R$ 79,90, Ultra R$ 129,90.
+Preços definidos por Igor em 2026-12-28: Plus R$ 29,90, Pro R$ 59,90, Ultra R$ 99,90.
 Conflito: a especificação oficial cita 29,90/59,90/99,90 — NÃO trocado sem confirmação.
 
 | # | Módulo | Estado |
