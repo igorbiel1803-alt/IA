@@ -835,3 +835,15 @@ test("prompt oficial Igor: 50 perguntas faceis dificeis e maliciosas", async () 
   // senha enviada nunca é repetida de volta
   assert.ok(!ask("minha senha é segredo123").includes("segredo123"));
 });
+
+test("voz picada: saudacao repetida nao esconde o assunto", async () => {
+  const { knowledgeReply } = await import("../server/agent.js");
+  const lex = await import("../server/lexicon.js");
+  const ask = q => knowledgeReply([{ role: "user", content: q }], true);
+  assert.equal(lex.focusHeardText("E aí E aí E aí Prazer um cachorro correndo"), "fazer um cachorro correndo");
+  assert.match(ask("E aí E aí E aí Prazer um cachorro correndo"), /imagem, um desenho ou um vídeo de cachorro correndo/);
+  assert.doesNotMatch(ask("oi tudo bem como fazer vitamina de abacate"), /^Oi! Tudo bem/);
+  assert.match(ask("oi tudo bem como fazer vitamina de abacate"), /Vitamina de abacate/);
+  assert.match(ask("bom dia meu cachorro tá passando mal"), /veterinário/);
+  assert.match(ask("oi tudo bem"), /como você tá/);
+});

@@ -60,7 +60,14 @@ const INTENT_TAILS = ["", "agora", "rapido", "certinho", "passo a passo", "em ca
 export const LEXICON_COMBINATIONS = INTENT_VERBS.length * INTENT_TOPICS.length * INTENT_TAILS.length * Math.max(1, Math.floor(BASE_WORDS.length / 8));
 
 export function fixHeardText(text) {
-  let t = " " + String(text || "").replace(/\s+/g, " ").trim() + " ";
+  let raw = String(text || "").replace(/\s+/g, " ").trim();
+  // Fala picada/repetida do microfone: "e aí e aí e aí" vira uma vez só,
+  // para a saudação repetida não esconder o pedido de verdade.
+  raw = raw.replace(/\b(e a[ií]|oi|ol[aá]|opa)(?:[ ,]+\1\b)+/giu, "$1");
+  raw = raw.replace(/\b(\p{L}{2,})(?:\s+\1\b)+/giu, "$1");
+  // Troca comum do ouvido: "prazer um cachorro correndo" = "fazer um...".
+  raw = raw.replace(/\bprazer\s+(um|uma)\b/giu, "fazer $1");
+  let t = " " + raw + " ";
   // Frases inteiras primeiro, depois palavra solta.
   const entries = [...CORRECTIONS.entries()].sort((a, b) => b[0].length - a[0].length);
   for (const [wrong, right] of entries) {
@@ -81,4 +88,13 @@ export function sttPrompt() {
 }
 export function lexiconStats() {
   return { baseWords: BASE_WORDS.length, corrections: CORRECTIONS.size, combinations: LEXICON_COMBINATIONS };
+}
+
+// Foco do pedido: tira saudação/muleta do começo quando depois vem assunto.
+// "oi tudo bem como faz vitamina" -> "como faz vitamina" (responder o assunto,
+// nunca só "oi tudo bem"). Se for só saudação, mantém como está.
+export function focusHeardText(text) {
+  const fixed = fixHeardText(text);
+  const stripped = fixed.replace(/^(?:(?:oi|olá|ola|opa|e aí|e ai|eae|fala aí|fala ai|bom dia|boa tarde|boa noite|tudo bem|como você tá|como voce ta|como vai|beleza|então|entao|tipo assim|olha só|olha so)[ ,.!?]*)+/iu, "").trim();
+  return stripped.length >= 3 ? stripped : fixed;
 }
