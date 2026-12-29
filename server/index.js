@@ -599,7 +599,7 @@ app.get("/api/health", (_req, res) => {
     paymentProvider: "mercado_pago",
     manualPix: true,
     naturalVoice: true,
-    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", voiceFlow: "audio-cru+envia-sozinho+erro-por-etapa", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, officialPrompt: "igor-2026-12-29", fastFirstToken: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true
+    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", voiceFlow: "audio-cru+envia-sozinho+erro-por-etapa", sttTest: true, sttModel: "fish-audio/transcribe-2-pro:free", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, officialPrompt: "igor-2026-12-29", fastFirstToken: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true
   });
 });
 
@@ -886,13 +886,14 @@ app.post("/api/transcribe", voiceLimiter, async (req, res) => {
   if (match[2].length < 4000) return res.status(400).json({ error: "Áudio muito curto. Toque e fale uma frase inteira." });
   const format = match[1].includes("mp4") || match[1].includes("m4a") ? "m4a" : match[1].includes("ogg") ? "ogg" : match[1].includes("wav") ? "wav" : "webm";
   const cleanText = t => String(t || "").replace(/<\|speaker:\d+\|>/g, " ").replace(/\[(laughter|risos|silence|silêncio)\]/gi, " ").replace(/\s+/g, " ").trim();
-  // Corrida paralela Fish x reserva omni: quem transcrever primeiro ganha (antes era sequencial 8s+10s).
+  // Fish grátis primeiro, com corpo mínimo do endpoint oficial. prompt/
+  // temperature fora do contrato podem fazer o provedor recusar a transcrição.
   const attempts = [
     async () => {
       const r = await openRouterAudio("/audio/transcriptions", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: process.env.STT_MODEL || "fish-audio/transcribe-2-pro:free",
-          input_audio: { data: match[2], format }, language: "pt", temperature: 0, prompt: sttPrompt() })
+          input_audio: { data: match[2], format }, language: "pt", response_format: "json" })
       }, 9000);
       const data = await r.json().catch(() => ({}));
       const text = fixHeardText(cleanText(data.text));
@@ -917,6 +918,29 @@ app.post("/api/transcribe", voiceLimiter, async (req, res) => {
   try { return res.json({ text: await Promise.any(attempts.map(fn => fn())) }); }
   catch (e) { console.error("STT corrida falhou:", e?.errors?.map(x => x.message).join(" | ") || e?.message); }
   return res.status(503).json({ error: "Não consegui transcrever agora. Tente de novo." });
+});
+
+// Prova real STT: gera frase conhecida na voz Edge e transcreve no servidor.
+// Sem login, frase fixa e rate limit; não aceita áudio do visitante.
+app.get("/api/transcribe/test", voiceLimiter, async (_req, res) => {
+  const expected = "Oi, Igor. Minha voz está funcionando.";
+  const started = Date.now();
+  try {
+    const audio = await synthesizeTts(expected, "francisca");
+    const r = await openRouterAudio("/audio/transcriptions", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: process.env.STT_MODEL || "fish-audio/transcribe-2-pro:free",
+        input_audio: { data: audio.buf.toString("base64"), format: "mp3" },
+        language: "pt", response_format: "json" })
+    }, 12000);
+    const data = await r.json().catch(() => ({}));
+    const text = fixHeardText(String(data.text || "").replace(/<\|speaker:\d+\|>/g, " ").replace(/\s+/g, " ").trim());
+    if (!r.ok || !text) return res.status(503).json({ ok: false, expected, status: r.status,
+      error: String(data?.error?.message || data?.error || "Transcrição vazia").slice(0, 180), ms: Date.now() - started });
+    return res.json({ ok: true, expected, text, model: "fish-audio/transcribe-2-pro:free", ms: Date.now() - started });
+  } catch (e) {
+    return res.status(503).json({ ok: false, expected, error: String(e?.message || e).slice(0, 180), ms: Date.now() - started });
+  }
 });
 
 // Wixz AI: página simples de voz em /wixz. A chave fica só no servidor
