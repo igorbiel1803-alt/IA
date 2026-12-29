@@ -292,6 +292,19 @@ export function knowledgeReply(messages, voice = false) {
   if (criar) return `Você quer uma imagem, um desenho ou um vídeo de ${criar[1].trim()}? Me fala o formato que eu faço.`;
   if (/^(?:um|uma) (cachorro|cachorra|gato|gata) (correndo|brincando|voando|nadando)$/.test(key))
     return `Você quer uma imagem, um desenho ou um vídeo de ${key}? Me fala o formato que eu faço.`;
+  const CURIOSIDADES = {
+    oceano:["O oceano cobre cerca de 71% da superfície da Terra e guarda a maior parte da água do planeta.","A Fossa das Marianas, no oceano Pacífico, é o lugar mais fundo conhecido dos oceanos.","Grande parte do oxigênio da Terra vem de organismos microscópicos que vivem no oceano."],
+    espaco:["A luz do Sol leva cerca de 8 minutos para chegar à Terra.","A Lua está se afastando da Terra bem devagar, poucos centímetros por ano.","Vênus gira ao contrário da maioria dos planetas do Sistema Solar."],
+    animais:["O polvo tem três corações e sangue azul.","As abelhas se comunicam com uma dança que indica onde está o alimento.","A girafa tem o mesmo número de vértebras no pescoço que uma pessoa: sete."]
+  };
+  const curTema = /oceano/.test(key) ? "oceano" : /espaco|planeta|estrela/.test(key) ? "espaco" : /animal|animais|bicho/.test(key) ? "animais" : null;
+  if (/curiosidade/.test(key) && curTema) return CURIOSIDADES[curTema][0];
+  if (/^(e )?(outra|mais uma)/.test(key)) {
+    const prevAll = (messages || []).slice(0, -1).map(m => normKey(m.content)).join(" ");
+    const tema = curTema || (/oceano/.test(prevAll) ? "oceano" : /espaco|sol|lua/.test(prevAll) ? "espaco" : /animal|polvo|abelha|girafa/.test(prevAll) ? "animais" : null);
+    if (tema) { const usadas = CURIOSIDADES[tema].filter(c => prevAll.includes(normKey(c).slice(0, 40))).length;
+      return CURIOSIDADES[tema][Math.min(usadas, CURIOSIDADES[tema].length - 1)]; }
+  }
   // Saúde animal primeiro: nunca deixar cair no modelo pequeno.
   if (/(cachorro|cachorra|cao|gato|gata|pet|filhote)/.test(key) &&
       /(passando mal|doente|vomit|diarreia|nao come|nao quer comer|convuls|desmai|ferid|machucad|veneno|chocolate|sangr|febre|abatid|triste|mancando|coceira|nao respira|engasg|atropel|barriga inchada|nao faz xixi|nao consegue urinar)/.test(key))

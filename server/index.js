@@ -998,10 +998,6 @@ app.post("/api/wixz/chat", wixzLimiter, async (req, res) => {
     return res.json({ reply: reply.slice(0, 900) });
   } catch (e) {
     console.error("Wixz falhou:", e?.errors?.map(x => x.message).join(" | ") || e?.message);
-    // Reserva honesta: fonte real da Wikipedia/DuckDuckGo, sem inventar.
-    try { const found = await webSearch(messages.at(-1).content.slice(0, 160));
-      if (found.length) return res.json({ reply: (found[0].snippet || found[0].title).slice(0, 500) });
-    } catch {}
     return res.status(503).json({ error: "Limite gratis do modelo atingido agora. Perguntas comuns continuam respondendo; tente de novo em alguns minutos." });
   }
 });
