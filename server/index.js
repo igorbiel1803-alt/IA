@@ -943,7 +943,7 @@ app.post("/api/wixz/chat", wixzLimiter, async (req, res) => {
   const systemMsg = { role: "system", content: "Você é a Wixz AI, assistente de voz em português brasileiro. Responda exatamente o assunto perguntado, em no máximo 3 frases curtas e naturais, sem listas, sem markdown e sem emojis. Entenda fala picada ou errada pela intenção e continue a conversa. Não invente: se não souber, admita em uma frase. Saúde de animal: oriente veterinário e sinais de urgência, sem diagnosticar nem receitar remédio de gente." };
   const attempt = async model => {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12000);
+    const timer = setTimeout(() => controller.abort(), 8000);
     try {
       const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST", signal: controller.signal,

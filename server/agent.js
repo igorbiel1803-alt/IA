@@ -171,11 +171,21 @@ const CAPITAIS = { acre:"Rio Branco", alagoas:"Maceió", amapa:"Macapá", amazon
   rondonia:"Porto Velho", roraima:"Boa Vista", "santa catarina":"Florianópolis", "sao paulo":"São Paulo",
   sergipe:"Aracaju", tocantins:"Palmas", brasil:"Brasília", portugal:"Lisboa", argentina:"Buenos Aires",
   franca:"Paris", inglaterra:"Londres", espanha:"Madri", italia:"Roma", alemanha:"Berlim",
-  "estados unidos":"Washington", japao:"Tóquio", china:"Pequim", canada:"Ottawa", mexico:"Cidade do México" };
+  "estados unidos":"Washington", japao:"Tóquio", china:"Pequim", canada:"Ottawa", mexico:"Cidade do México",
+  australia:"Canberra", russia:"Moscou", india:"Nova Délhi", "coreia do sul":"Seul", "coreia do norte":"Pyongyang",
+  chile:"Santiago", peru:"Lima", colombia:"Bogotá", venezuela:"Caracas", uruguai:"Montevidéu",
+  paraguai:"Assunção", bolivia:"Sucre (constitucional) e La Paz (sede do governo)", equador:"Quito",
+  "africa do sul":"Pretória (executiva), Cidade do Cabo (legislativa) e Bloemfontein (judiciária)",
+  egito:"Cairo", nigeria:"Abuja", angola:"Luanda", mocambique:"Maputo", "reino unido":"Londres",
+  irlanda:"Dublin", holanda:"Amsterdã", belgica:"Bruxelas", suica:"Berna (de fato)", austria:"Viena",
+  suecia:"Estocolmo", noruega:"Oslo", dinamarca:"Copenhague", finlandia:"Helsinque", polonia:"Varsóvia",
+  grecia:"Atenas", turquia:"Ancara", israel:"Jerusalém", "arabia saudita":"Riad", ira:"Teerã", iraque:"Bagdá",
+  tailandia:"Bangcoc", vietna:"Hanói", indonesia:"Jacarta", filipinas:"Manila", "nova zelandia":"Wellington" };
 const DEFINICOES = {
   fotossintese:"Fotossíntese é como a planta faz o próprio alimento usando luz do sol, água e gás carbônico, liberando oxigênio.",
   gravidade:"Gravidade é a força que atrai os corpos um para o outro; é ela que mantém a gente no chão e a Lua girando em volta da Terra.",
   lua:"A Lua é o satélite natural da Terra: gira em volta do nosso planeta, reflete a luz do Sol e causa as marés.",
+  "buraco negro":"Um buraco negro é uma região do espaço onde a gravidade é tão intensa que nem a luz consegue escapar.",
   sol:"O Sol é a estrela no centro do Sistema Solar; sua luz e calor sustentam a vida na Terra.",
   terra:"A Terra é o planeta onde vivemos, o terceiro a partir do Sol, coberto em grande parte por oceanos.",
   "sistema solar":"O Sistema Solar é o conjunto do Sol com os planetas que giram em volta dele: Mercúrio, Vênus, Terra, Marte, Júpiter, Saturno, Urano e Netuno.",
