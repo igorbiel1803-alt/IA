@@ -1193,7 +1193,9 @@ test("video real Agnes: sem chave 503 sem descontar; com chave gera, status e li
     if (req.url === "/v1/videos" && req.method === "POST") {
       let raw = ""; req.on("data", c => raw += c); req.on("end", () => {
         agnesCalls++; lastBody = JSON.parse(raw); lastAuth = req.headers.authorization;
-        res.end(JSON.stringify({ video_id: "vid-" + agnesCalls, status: "pending" }));
+        if (agnesCalls === 1) { res.statusCode = 503;
+          return res.end(JSON.stringify({ error: { message: "Shared queue is full" } })); }
+        res.end(JSON.stringify({ video_id: "vid-" + (agnesCalls - 1), status: "pending" }));
       }); return;
     }
     if (req.url.startsWith("/agnesapi"))
@@ -1219,7 +1221,7 @@ test("video real Agnes: sem chave 503 sem descontar; com chave gera, status e li
   } finally { a.proc.kill(); }
   // com chave (mock): gera de verdade, status devolve URL, 4o bloqueia no limite 3
   const b = await startServer({ SUPABASE_URL: mockBase, AGNES_API_BASE: mockBase,
-    AGNES_API_KEY: "chave-de-teste" });
+    AGNES_API_KEY: "  chave-de-teste  " });
   try {
     const h = await (await fetch(b.base + "/api/health")).json();
     assert.equal(h.realVideoConfigured, true);
@@ -1239,7 +1241,7 @@ test("video real Agnes: sem chave 503 sem descontar; com chave gera, status e li
     assert.equal(lastAuth, "Bearer " + "chave-de-teste");
     const blocked = await gen(b.base); const bd = await blocked.json();
     assert.equal(blocked.status, 429); assert.equal(bd.code, "VIDEO_LIMIT_REACHED");
-    assert.equal(agnesCalls, 3); // bloqueado nao chama provedor
+    assert.equal(agnesCalls, 4); // 1 fila cheia 503 + retry + 3 videos; bloqueado nao chama
     const html = await (await fetch(b.base + "/")).text();
     assert.doesNotMatch(html, /chave-de-teste/); // chave nunca vai ao navegador
   } finally { b.proc.kill(); mock.close(); }

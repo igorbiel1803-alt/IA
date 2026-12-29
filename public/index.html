@@ -1472,7 +1472,7 @@ async function makeVideo(text){
    }
    if(sd.status==='failed'||sd.status==='error'){
     if(claim&&!claim.unlimited)videoDeviceSet(Math.max(0,videoDeviceUsed()-1));
-    return offerAnimated('O provedor não conseguiu gerar esse vídeo e nada foi descontado do seu limite. Tente descrever de outro jeito.');
+    return offerAnimated('O provedor não conseguiu gerar esse vídeo e nada foi descontado do seu limite.'+(sd.detail?' Detalhe do provedor: '+sd.detail:''));
    }
    const secs=Math.round((Date.now()-started)/1000);
    setStatus('Gerando seu vídeo de verdade… '+secs+'s'+(sd.progress?' · '+sd.progress+'%':'')+'. Não feche esta tela.');
