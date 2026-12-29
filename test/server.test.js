@@ -847,3 +847,13 @@ test("voz picada: saudacao repetida nao esconde o assunto", async () => {
   assert.match(ask("bom dia meu cachorro tá passando mal"), /veterinário/);
   assert.match(ask("oi tudo bem"), /como você tá/);
 });
+
+test("respostas seguintes rapidas: continuacao curta e cache em todo turno", async () => {
+  const { knowledgeReply } = await import("../server/agent.js");
+  const msgs = [{role:"user",content:"Qual a capital do Japao?"},{role:"assistant",content:"A capital de japao é Tóquio."}];
+  assert.match(knowledgeReply([...msgs,{role:"user",content:"E a da Italia?"}]), /Roma/);
+  assert.match(knowledgeReply([...msgs,{role:"user",content:"E a da Espanha?"}]), /Madri/);
+  const src = await (await import("node:fs/promises")).readFile(new URL("../server/agent.js", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /messages\?\.length === 1/);
+  assert.match(src, /Cache vale para TODAS/);
+});

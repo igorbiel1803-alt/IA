@@ -600,7 +600,7 @@ app.get("/api/health", (_req, res) => {
     paymentProvider: "mercado_pago",
     manualPix: true,
     naturalVoice: true,
-    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", voiceFlow: "audio-cru+envia-sozinho+erro-por-etapa", sttTest: true, sttModel: "whisper-tiny-local", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, officialPrompt: "igor-2026-12-29", fastFirstToken: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true
+    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", voiceFlow: "audio-cru+envia-sozinho+erro-por-etapa", sttTest: true, sttModel: "whisper-tiny-local", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, officialPrompt: "igor-2026-12-29", fastFirstToken: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true, followFast: true
   });
 });
 
@@ -959,9 +959,9 @@ app.post("/api/wixz/chat", wixzLimiter, async (req, res) => {
         return res.status(403).json({ error: "Origem não permitida." });
     } catch { return res.status(403).json({ error: "Origem não permitida." }); }
   }
-  const raw = Array.isArray(req.body?.messages) ? req.body.messages.slice(-6) : [];
+  const raw = Array.isArray(req.body?.messages) ? req.body.messages.slice(-4) : [];
   const messages = raw.filter(m => m && ["user", "assistant"].includes(m.role) && typeof m.content === "string")
-    .map(m => ({ role: m.role, content: m.content.slice(0, 1500) }));
+    .map((m,i,a) => ({ role: m.role, content: m.content.slice(0, i===a.length-1?1200:300) }));
   if (!messages.length || messages.at(-1).role !== "user")
     return res.status(400).json({ error: "Envie uma mensagem." });
   const known = knowledgeReply(messages, true);
@@ -971,14 +971,14 @@ app.post("/api/wixz/chat", wixzLimiter, async (req, res) => {
   const systemMsg = { role: "system", content: "Você é a Wixz AI, assistente de voz em português brasileiro. Responda exatamente o assunto perguntado, em no máximo 3 frases curtas e naturais, sem listas, sem markdown e sem emojis. Entenda fala picada ou errada pela intenção e continue a conversa. Não invente: se não souber, admita em uma frase. Saúde de animal: oriente veterinário e sinais de urgência, sem diagnosticar nem receitar remédio de gente." };
   const attempt = async model => {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
+    const timer = setTimeout(() => controller.abort(), 6000);
     try {
       const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST", signal: controller.signal,
         headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json",
           "HTTP-Referer": "https://ia-academy-ai-core.onrender.com/wixz", "X-Title": "Wixz AI" },
         body: JSON.stringify({ model, messages: [systemMsg, ...messages],
-          max_tokens: 300, temperature: 0.3, reasoning: { exclude: true, effort: "low" } })
+          max_tokens: 180, temperature: 0.3, reasoning: { exclude: true, effort: "minimal" }, provider: { sort: "latency" } })
       });
       const data = await r.json().catch(() => ({}));
       const reply = String(data.choices?.[0]?.message?.content || "").replace(/[#*_>`]/g, "").trim();
@@ -987,10 +987,13 @@ app.post("/api/wixz/chat", wixzLimiter, async (req, res) => {
     } finally { clearTimeout(timer); }
   };
   try {
+    // Corrida escalonada: 2o/3o so entram se o anterior demorar (nao queima limite 3x).
+    const delayed = (model, ms) => new Promise((resolve, reject) =>
+      setTimeout(() => attempt(model).then(resolve, reject), ms));
     const reply = await Promise.any([
       attempt("nvidia/nemotron-3.5-lightning:free"),
-      attempt("google/gemma-4-26b-a4b-it:free"),
-      attempt("openrouter/free")
+      delayed("google/gemma-4-26b-a4b-it:free", 250),
+      delayed("openrouter/free", 600)
     ]);
     return res.json({ reply: reply.slice(0, 900) });
   } catch (e) {
