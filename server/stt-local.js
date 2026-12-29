@@ -102,3 +102,6 @@ export async function transcribeLocal(buf, format) {
   rec.decode(stream);
   return String(rec.getResult(stream)?.text || "").replace(/\s+/g, " ").trim();
 }
+
+export async function warmStt() { await recognizer(); return true; }
+export function sttReady() { return Boolean(recognizerPromise); }

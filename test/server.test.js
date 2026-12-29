@@ -471,7 +471,7 @@ test("chamada tela cheia esfera, toque falar, camera/mudo/X, interrupcao barge-i
     assert.doesNotMatch(html, /voice-btn end/);
     const index = await (await import("node:fs/promises")).readFile(new URL("../server/index.js", import.meta.url), "utf8");
     assert.ok(index.includes("transcribeLocal"), "STT local primeiro"); assert.ok(index.includes("/api/transcribe/test"), "prova real STT");
-    assert.ok(index.includes("quotaPromise"), "voz cota em paralelo");
+    assert.ok(index.includes("Promise.all([consumeChatQuota(auth), loadPlanId(auth)"), "voz cota+plano em paralelo");
     // Voz nao sai (2026-12-28): garantia de fala
     for (const trecho of ["voiceTest","Testar voz","unlockVoice","speechChain","A voz foi bloqueada","voiceSelect","callAudio.volume=1"])
       assert.ok(html.includes(trecho), trecho);
@@ -499,9 +499,9 @@ test("velocidade radical: corrida modelos gratis (inclui plano Gratis), cache co
   for (const trecho of ["raceStream", "Promise.any(attempts)", "primeiro token vence", "knowledgeReply", "cache-rapido",
       'tier === "free"', "nvidia/nemotron-3.5-lightning:free", "openrouter/free"])
     assert.ok(agent.includes(trecho), trecho);
-  for (const trecho of ["/api/voice/warm", "quotaPromise", "raceModels: true", "freeRace: true"])
+  for (const trecho of ["/api/voice/warm", "consumeChatQuota(auth)", "raceModels: true", "freeRace: true"])
     assert.ok(index.includes(trecho), trecho);
-  for (const trecho of ["callListenSeq", "recordSpeech", "warmVoice", "ctl.abort(),12000", "history.slice(-3)"])
+  for (const trecho of ["callListenSeq", "recordSpeech", "warmVoice", "ctl.abort(),12000", "history.slice(-6)"])
     assert.ok(html.includes(trecho), trecho);
   const { proc, base } = await startServer();
   try {
@@ -856,4 +856,40 @@ test("respostas seguintes rapidas: continuacao curta e cache em todo turno", asy
   const src = await (await import("node:fs/promises")).readFile(new URL("../server/agent.js", import.meta.url), "utf8");
   assert.doesNotMatch(src, /messages\?\.length === 1/);
   assert.match(src, /Cache vale para TODAS/);
+});
+
+test("master prompt voz: barge-in anti-eco, estados, latencia, plano na voz", async () => {
+  const fs = await import("node:fs/promises");
+  const html = await fs.readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  const index = await fs.readFile(new URL("../server/index.js", import.meta.url), "utf8");
+  const agent = await fs.readFile(new URL("../server/agent.js", import.meta.url), "utf8");
+  const doc = await fs.readFile(new URL("../docs/VOZ-MASTER-PROMPT.md", import.meta.url), "utf8");
+  // full-duplex ligado de verdade (antes startBargeIn nunca era chamado)
+  assert.match(html, /startBargeIn\(\);/);
+  assert.match(html, /echoBase\*2\.4/); // nao se corta com o proprio eco
+  assert.match(html, /reaproveita o microfone entre frases/);
+  for (const st of ["'processing'","'interrupted'","'reconnecting'","'error'","dataset.state"])
+    assert.ok(html.includes(st), st);
+  assert.match(html, /history\.slice\(-6\)/); // contexto da sessao na voz
+  assert.match(html, /reportVoiceEvent\('first_audio'/);
+  assert.match(html, /reportVoiceEvent\('first_token'/);
+  assert.match(html, /recuperacao: streaming falhou/);
+  assert.doesNotMatch(html, /SpeechRecognition|speechSynthesis/);
+  // backend: plano na voz, metricas, warm do ASR
+  assert.match(index, /tier: voiceTier/);
+  assert.match(index, /\/api\/voice\/event/);
+  assert.match(index, /voiceEngine:/);
+  assert.match(index, /warmStt\(\)/);
+  assert.match(index, /model: "whisper-tiny-local", ms/);
+  assert.match(agent, /messages\.slice\(voice \? -6/);
+  assert.match(doc, /WebRTC/); assert.match(doc, /não mudar nada no site\/menu/);
+  const { proc, base } = await startServer();
+  try {
+  const r = await fetch(base + "/api/health"); const h = await r.json();
+  assert.equal(h.voiceEngine.asr, "whisper-tiny-local-ptbr");
+  assert.equal(h.voiceEngine.plansBackend, true);
+  assert.ok(h.voiceEngine.states.includes("interrupted"));
+  const ev = await fetch(base + "/api/voice/event", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  assert.equal(ev.status, 401); // latencia so logado
+  } finally { proc.kill(); }
 });

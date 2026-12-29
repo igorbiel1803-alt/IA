@@ -668,7 +668,7 @@ document.getElementById('adminRefresh').onclick=loadAdminUsers;
 document.getElementById('navAdmin').onclick=()=>{welcome.classList.add('hidden');cards.classList.add('hidden');chat.classList.add('hidden');plansView.classList.add('hidden');projectsView.classList.add('hidden');memoryView.classList.add('hidden');document.getElementById('adminView').classList.remove('hidden');document.querySelector('.composer-wrap').classList.add('hidden');sidebar.classList.remove('open');document.getElementById('adminNotice').textContent='Acesso administrativo confirmado pelo servidor. Pix caiu? Libere abaixo.';document.getElementById('adminData').textContent=JSON.stringify(window._adminData||{},null,2);loadAdminUsers();};
 document.getElementById('backFromAdmin').onclick=()=>{document.getElementById('adminView').classList.add('hidden');document.querySelector('.composer-wrap').classList.remove('hidden');showChat();};
 function showLimitNewChat(msg){const box=add('assistant',msg||'Limite grátis atingido. Abra um novo chat para continuar nas perguntas comuns.');const b=document.createElement('button');b.className='voice-test';b.textContent='Abrir novo chat';b.style.marginTop='10px';b.onclick=()=>{newChat();voiceFallback('Novo chat aberto. Perguntas comuns respondem pelo conhecimento rápido; o modelo volta quando o limite liberar.');};box.appendChild(document.createElement('br'));box.appendChild(b);chat.scrollTop=chat.scrollHeight;}
-function newChat(){document.getElementById('adminView').classList.add('hidden');plansView.classList.add('hidden');setMenu(false);projectsView.classList.add('hidden');memoryView.classList.add('hidden');document.querySelector('.composer-wrap').classList.remove('hidden');chat.classList.remove('hidden');currentConversationId=null;history=[];chat.innerHTML='';welcome.classList.remove('hidden');cards.classList.remove('hidden');input.value='';if(typeof callActive!=='undefined'&&callActive){callTurnSeq++;callListenSeq++;stopSpeaking();stopRecording();if(callAbort){try{callAbort.abort();}catch(e){}callAbort=null;}callBusy=false;callListening=false;callErrors=0;lastSpoken='';voiceTranscript.textContent='Novo chat. Pode falar.';if(!callMuted)listenCall();else setCallState('','Toque para falar');}else input.focus();}
+function newChat(){document.getElementById('adminView').classList.add('hidden');plansView.classList.add('hidden');setMenu(false);projectsView.classList.add('hidden');memoryView.classList.add('hidden');document.querySelector('.composer-wrap').classList.remove('hidden');chat.classList.remove('hidden');currentConversationId=null;history=[];chat.innerHTML='';welcome.classList.remove('hidden');cards.classList.remove('hidden');input.value='';if(typeof callActive!=='undefined'&&callActive){callTurnSeq++;callListenSeq++;stopSpeaking();stopRecording();if(callAbort){try{callAbort.abort();}catch(e){}callAbort=null;}callBusy=false;callListening=false;callErrors=0;lastSpoken='';voiceTranscript.textContent='Novo chat. Pode falar.';if(!callMuted)listenCall();else setCallState('error','Toque para falar');}else input.focus();}
 document.getElementById('new').onclick=newChat;
 document.querySelectorAll('[data-prompt]').forEach(el=>el.addEventListener('click',()=>{showChat();setMenu(false);input.value=el.dataset.prompt;input.focus();input.style.height='auto';input.style.height=Math.min(input.scrollHeight,180)+'px';}));
 let _warmed=0;function warmText(){const n=Date.now();if(n-_warmed<60000)return;_warmed=n;fetch('/api/health',{cache:'no-store'}).catch(()=>{});}document.getElementById('input')?.addEventListener('focus',warmText);document.getElementById('input')?.addEventListener('input',warmText);warmText();setInterval(()=>{if(!document.hidden)warmText();},240000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)warmText();});
@@ -804,14 +804,18 @@ function fixHeard(t){return String(t||'')
  .replace(/\b(uats?ap|whats\s*ap|zap)\b/gi,'WhatsApp')
  .replace(/\b(mercado\s*pago|mercadopago)\b/gi,'Mercado Pago')
  .replace(/\s+/g,' ').trim();}
-async function transcribeBlob(blob){
+async function transcribeBlob(blob,onRetry){
  blob=await compressAudio(blob);
  const dataUrl=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(blob);});
  let r,data;
- try{
-  r=await fetch('/api/transcribe',{method:'POST',headers:await authHeaders(),body:JSON.stringify({audio:dataUrl})});
-  data=await r.json().catch(()=>({}));
- }catch(e){const err=new Error('Sem conexão para transcrever. Confira a internet e fale de novo.');err.stage='transcricao';throw err;}
+ for(let attempt=0;attempt<2;attempt++){
+  try{
+   r=await fetch('/api/transcribe',{method:'POST',headers:await authHeaders(),body:JSON.stringify({audio:dataUrl})});
+   data=await r.json().catch(()=>({}));
+   if(r.ok||![502,503].includes(r.status)||attempt)break;
+  }catch(e){if(attempt){const err=new Error('Sem conexão para transcrever. Confira a internet e fale de novo.');err.stage='transcricao';throw err;}}
+  onRetry?.();await new Promise(res=>setTimeout(res,600)); /* recuperacao: uma nova tentativa sem perder a fala */
+ }
  if(!r.ok){const err=new Error(r.status===401?'Sua conta desconectou. Entre de novo para falar.':r.status===429?'Muitas falas em pouco tempo. Aguarde um minuto.':(data.error||'Não consegui transcrever agora. Fale de novo.'));err.stage='transcricao';err.status=r.status;throw err;}
  const text=fixHeard((data.text||'').trim());
  if(text)return text;
@@ -841,7 +845,11 @@ let callActive=false,callMuted=false,callBusy=false,callErrors=0,speechSeq=0,spe
 const voiceCall=document.getElementById('voiceCall'),voiceOrb=document.getElementById('voiceOrb'),
  voiceStatus=document.getElementById('voiceStatus'),voiceTranscript=document.getElementById('voiceTranscript'),
  voiceMute=document.getElementById('voiceMute');
-function setCallState(state,text){voiceOrb.className='orb'+(state?' '+state:'');if(text)voiceStatus.textContent=text;}
+function setCallState(state,text){const st=state||'idle';voiceOrb.dataset.state=st;voiceCall.dataset.state=st;
+ voiceOrb.className='orb'+(st==='listening'?' listening':st==='speaking'?' speaking':'');
+ if(text)voiceStatus.textContent=text;}
+function reportVoiceEvent(type,ms){try{authHeaders().then(h=>fetch('/api/voice/event',{method:'POST',headers:h,keepalive:true,body:JSON.stringify({type,ms:Math.round(ms||0)})})).catch(()=>{});}catch(e){}}
+let voiceTurnT0=0,voiceFirstAudioDone=false;
 /* Voz personalizada natural do servidor, sem voz do Google do aparelho. */
 const voiceSelect=document.getElementById('voiceSelect');
 voiceSelect.value=localStorage.getItem('academy-voice')||'francisca';
@@ -885,7 +893,7 @@ function speechChunksRest(text){
  return chunks;
 }
 function stopSpeaking(){
- speechSeq++;
+ speechSeq++;if(typeof stopBargeIn==='function')stopBargeIn();
  if(callAudio){try{callAudio.pause();callAudio.removeAttribute('src');callAudio.load();}catch(e){}}
  if(callAudioUrl){URL.revokeObjectURL(callAudioUrl);callAudioUrl=null;}
  if(speechDone){const done=speechDone;speechDone=null;done();}
@@ -914,6 +922,7 @@ function speakReply(text){
  speechChain=job;return job;
 }
 async function speakReplyNow(text){if(!callActive||callMuted)return;
+ startBargeIn();
  const clean=cleanSpeechText(text);
  if(!clean)return;
  const seq=speechSeq; /* só stopSpeaking/interromper invalida; frase nova não corta a anterior */
@@ -937,7 +946,7 @@ async function speakReplyNow(text){if(!callActive||callMuted)return;
     const watchdog=setTimeout(done,Math.min(30000,Math.max(6000,blob.size/12+3000))); /* 96kbps: tamanho estima a duração; não pendura 30s */
     callAudio.onended=done;
     callAudio.onerror=()=>finish(reject)(new Error('audio erro'));
-    const tryPlay=()=>callAudio.play().catch(err=>{
+    const tryPlay=()=>callAudio.play().then(()=>{if(!voiceFirstAudioDone&&voiceTurnT0){voiceFirstAudioDone=true;reportVoiceEvent('first_audio',Date.now()-voiceTurnT0);}}).catch(err=>{
       if(seq!==speechSeq||callMuted||!callActive){done();return;}
       setTimeout(()=>{if(!settled)callAudio.play().then(()=>{},()=>finish(reject)(err));},250);
     });
@@ -946,32 +955,50 @@ async function speakReplyNow(text){if(!callActive||callMuted)return;
   }catch(e){if(seq===speechSeq&&callActive&&!callMuted){setCallState('','A voz foi bloqueada. Aumente o volume e toque em Testar voz.');voiceTranscript.textContent=chunks[i];}}
   finally{URL.revokeObjectURL(url);if(callAudioUrl===url)callAudioUrl=null;}
  }
+ /* mantem o ouvido aberto entre frases e fecha sozinho se a conversa parar */
+ if(bargeIdleTimer)clearTimeout(bargeIdleTimer);
+ bargeIdleTimer=setTimeout(()=>{bargeIdleTimer=null;stopBargeIn();},4000);
 }
 function stopBargeIn(){if(bargeStop){const f=bargeStop;bargeStop=null;f();}}
-function startBargeIn(){
- stopBargeIn();if(!callStream||callMuted)return;
- let ctx,analyser,timer,stopped=false,loudSince=0;const started=Date.now();
- try{ctx=new(window.AudioContext||window.webkitAudioContext)();analyser=ctx.createAnalyser();analyser.fftSize=512;ctx.createMediaStreamSource(callStream).connect(analyser);}catch(e){return;}
- bargeStop=()=>{stopped=true;clearInterval(timer);ctx?.close?.().catch(()=>{});};
+/* Full-duplex sem a propria voz se cortar: abre o microfone durante a fala,
+   mede o nivel do ECO da IA nos primeiros instantes e so interrompe se a voz
+   da pessoa ficar bem acima desse eco, sustentada. Toque na esfera continua
+   interrompendo na hora. Se o aparelho recusar, a chamada segue sem barge-in. */
+let bargeIdleTimer=null;
+async function startBargeIn(){
+ if(bargeIdleTimer){clearTimeout(bargeIdleTimer);bargeIdleTimer=null;}
+ if(bargeStop)return; /* reaproveita o microfone entre frases: reabrir cortava o audio no Android */
+ if(!callActive||callMuted||!canRecord)return;
+ let stream=null,ctx=null,timer=null,stopped=false,loudSince=0;
+ const started=Date.now(),echoSamples=[];
+ bargeStop=()=>{stopped=true;if(timer)clearInterval(timer);try{stream?.getTracks().forEach(t=>t.stop());}catch(e){}ctx?.close?.().catch(()=>{});};
+ try{stream=await getFarMicStream();}catch(e){return;}
+ if(stopped||!callActive||callMuted){try{stream.getTracks().forEach(t=>t.stop());}catch(e){}return;}
+ let analyser;
+ try{ctx=new(window.AudioContext||window.webkitAudioContext)();analyser=ctx.createAnalyser();analyser.fftSize=512;analyser.smoothingTimeConstant=0.3;
+  ctx.createMediaStreamSource(stream).connect(analyser);ctx.resume?.().catch(()=>{});}catch(e){stopBargeIn();return;}
  timer=setInterval(()=>{
-  if(stopped||!callActive||callMuted||Date.now()-started<500)return;
+  if(stopped||!callActive||callMuted||callAudio.paused)return;
   const data=new Uint8Array(analyser.fftSize);analyser.getByteTimeDomainData(data);
   let sum=0;for(const v of data){const d=(v-128)/128;sum+=d*d;}
-  const rms=Math.sqrt(sum/data.length);
-  if(rms>0.075){if(!loudSince)loudSince=Date.now();else if(Date.now()-loudSince>180)interruptCall();}
+  const rms=Math.sqrt(sum/data.length),age=Date.now()-started;
+  if(age<1100){if(age>300)echoSamples.push(rms);return;} /* calibra o eco da propria voz */
+  const echoBase=echoSamples.length?echoSamples.slice().sort((a,b)=>a-b)[Math.floor(echoSamples.length/2)]:0.02;
+  const threshold=Math.max(0.085,echoBase*2.4);
+  if(rms>threshold){if(!loudSince)loudSince=Date.now();else if(Date.now()-loudSince>200){reportVoiceEvent('interruption',0);interruptCall();}}
   else loudSince=0;
- },60);
+ },50);
 }
 function interruptCall(){
  if(!callActive)return;
  callTurnSeq++;stopBargeIn();stopSpeaking();
  if(callAbort){try{callAbort.abort();}catch(e){}callAbort=null;}
  callBusy=false;lastSpoken='';
- if(callMuted){setCallState('','Toque para falar');return;}
- setCallState('listening','Ouvindo você…');listenCall();
+ if(callMuted){setCallState('idle','Toque para falar');return;}
+ setCallState('interrupted','Ouvindo você…');listenCall();
 }
 async function voiceTurn(text){
- const turn=++callTurnSeq;callBusy=true;lastSpoken='';voiceTranscript.textContent='Você: '+text;setCallState('','Pensando…');
+ const turn=++callTurnSeq;callBusy=true;lastSpoken='';voiceFirstAudioDone=false;voiceTranscript.textContent='Você: '+text;setCallState('processing','Pensando…');
  welcome.classList.add('hidden');add('user',text);history.push({role:'user',content:text});
  persistMessage('user',text).catch(()=>{});
  let reply='',spokenUpTo=0,speakQueue=Promise.resolve();
@@ -985,7 +1012,7 @@ async function voiceTurn(text){
   if(final&&reply.slice(spokenUpTo).trim()){const tail=reply.slice(spokenUpTo).trim();spokenUpTo=reply.length;speakQueue=speakQueue.then(()=>speakReply(tail));}
  };
  try{
-  const payload=JSON.stringify({messages:history.slice(-3),projectContext:'',modelId:'auto',effort:'rapido',voice:true});
+  const payload=JSON.stringify({messages:history.slice(-6),projectContext:'',modelId:'auto',effort:'rapido',voice:true});
   callAbort=new AbortController();const r=await fetch('/api/chat/stream',{method:'POST',headers:await authHeaders(),body:payload,signal:callAbort.signal});
   if(!r.ok||!r.body)throw new Error(((await r.json().catch(()=>({}))).error)||('Erro '+r.status));
   const reader=r.body.getReader(),dec=new TextDecoder();let buf='';
@@ -993,17 +1020,23 @@ async function voiceTurn(text){
    const parts=buf.split('\n\n');buf=parts.pop();
    for(const part of parts){if(!part.startsWith('data:'))continue;const data=JSON.parse(part.slice(5));
     if(data.error){const er=new Error(data.error);er.code=data.code;er.newChat=data.newChat;throw er;}
-    if(data.delta){reply+=data.delta;voiceTranscript.textContent=reply;queueSentences(false);}}}
-  if(!reply)throw new Error('Resposta vazia');
+    if(data.delta){if(!reply&&voiceTurnT0)reportVoiceEvent('first_token',Date.now()-voiceTurnT0);reply+=data.delta;voiceTranscript.textContent=reply;queueSentences(false);}}}
+  if(!reply){ /* recuperacao: streaming falhou antes de responder, tenta uma vez no chat comum */
+   setCallState('reconnecting','Reconectando…');
+   const r2=await fetch('/api/chat',{method:'POST',headers:await authHeaders(),body:payload});
+   const d2=await r2.json().catch(()=>({}));
+   if(!r2.ok||!d2.reply){const er=new Error(d2.error||'Resposta vazia');er.code=d2.code;er.newChat=d2.newChat;throw er;}
+   reply=d2.reply;voiceTranscript.textContent=reply;queueSentences(false);
+  }
   queueSentences(true);
   history.push({role:'assistant',content:reply});add('assistant',reply);
   persistMessage('assistant',reply).catch(()=>{});
   voiceTranscript.textContent=reply;
   await Promise.race([speakQueue,new Promise(r=>setTimeout(r,30000))]);
- }catch(err){if(turn!==callTurnSeq||err.name==='AbortError')return;voiceTranscript.textContent='Erro ao responder: '+err.message;setCallState('','Toque para falar');if(err.code==='LIMIT_REACHED'||err.newChat){history=[];showLimitNewChat(err.message);await speakReply('Limite grátis atingido. Abri um novo chat: perguntas comuns eu respondo, e o modelo volta quando o limite liberar. Pode falar.');}if(!reply)history.pop();}
+ }catch(err){if(turn!==callTurnSeq||err.name==='AbortError')return;reportVoiceEvent('error',0);voiceTranscript.textContent='Erro ao responder: '+err.message;setCallState('error','Toque para falar');if(err.code==='LIMIT_REACHED'||err.newChat){history=[];showLimitNewChat(err.message);await speakReply('Limite grátis atingido. Abri um novo chat: perguntas comuns eu respondo, e o modelo volta quando o limite liberar. Pode falar.');}if(!reply)history.pop();}
  if(turn!==callTurnSeq)return;callAbort=null;stopBargeIn();callBusy=false;
  if(callActive&&!callMuted)listenCall();
- else if(callActive)setCallState('','Toque para falar');
+ else if(callActive)setCallState('idle','Toque para falar');
 }
 async function listenCall(){
  if(!callActive||callMuted||callBusy||callListening)return;
@@ -1013,11 +1046,13 @@ async function listenCall(){
   const blob=await recordSpeech(msg=>setCallState('listening',msg),25000,null);if(mySeq!==callListenSeq)return;callListening=false;
   if(!callActive||callMuted||callBusy)return;
   if(!blob){
-   if(++callErrors>=3){voiceTranscript.textContent='Não consegui ouvir. Toque na esfera e fale de novo.';setCallState('','Toque para falar');callErrors=0;return;}
+   if(++callErrors>=3){voiceTranscript.textContent='Não consegui ouvir. Toque na esfera e fale de novo.';setCallState('error','Toque para falar');callErrors=0;return;}
    voiceTranscript.textContent='Não ouvi nada. Pode falar.';return listenCall();
   }
-  stage='transcricao';setCallState('','Entendendo o que você falou…');
-  const text=await transcribeBlob(blob);
+  stage='transcricao';setCallState('processing','Entendendo o que você falou…');
+  voiceTurnT0=Date.now();
+  const text=await transcribeBlob(blob,()=>setCallState('reconnecting','Reconectando…'));
+  reportVoiceEvent('stt_client',Date.now()-voiceTurnT0);
   if(mySeq!==callListenSeq||!callActive||callMuted)return;
   callErrors=0;voiceTranscript.textContent='Você: '+text;voiceTurn(text);return;
  }catch(e){if(mySeq!==callListenSeq)return;callListening=false;
@@ -1025,9 +1060,9 @@ async function listenCall(){
   /* Erro visível por etapa: permissão/conta/servidor param e explicam,
      em vez de repetir "não ouvi" escondendo a causa de verdade. */
   if(e.stage==='permissao'||e.status===401||e.status===429){
-   voiceTranscript.textContent=e.message;setCallState('','Toque para falar');callErrors=0;return;
+   voiceTranscript.textContent=e.message;setCallState('error','Toque para falar');callErrors=0;return;
   }
-  if(++callErrors>=3){voiceTranscript.textContent=e.message||'Não consegui ouvir. Toque na esfera e fale de novo.';setCallState('','Toque para falar');callErrors=0;return;}
+  if(++callErrors>=3){voiceTranscript.textContent=e.message||'Não consegui ouvir. Toque na esfera e fale de novo.';setCallState('error','Toque para falar');callErrors=0;return;}
   voiceTranscript.textContent=e.message||'Não ouvi direito, fala de novo.';
   return listenCall();
  }
@@ -1051,7 +1086,7 @@ callBtn.onclick=async()=>{unlockVoice();warmVoice();
 voiceMute.onclick=()=>{
  callMuted=!callMuted;voiceMute.setAttribute('aria-pressed',String(callMuted));
  voiceMute.innerHTML='<svg class="ic" aria-hidden="true"><use href="#i-'+(callMuted?'mic-off':'mic')+'"/></svg>';
- if(callMuted){callTurnSeq++;stopBargeIn();if(callAbort){try{callAbort.abort();}catch(e){}callAbort=null;}callBusy=false;callListening=false;stopRecording();stopSpeaking();setCallState('','Toque para falar');}
+ if(callMuted){callTurnSeq++;stopBargeIn();if(callAbort){try{callAbort.abort();}catch(e){}callAbort=null;}callBusy=false;callListening=false;stopRecording();stopSpeaking();setCallState('error','Toque para falar');}
  else if(callActive&&!callBusy)listenCall();
 };
 voiceOrb.onclick=()=>{

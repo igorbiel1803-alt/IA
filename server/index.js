@@ -7,11 +7,17 @@ import { rateLimit } from "express-rate-limit";
 import crypto from "node:crypto";
 import { paymentConfig, createMercadoPagoCheckout, verifyMercadoPagoSignature, fetchMercadoPagoEvent, mpRequest } from "./payments.js";
 import { sttPrompt, fixHeardText, lexiconStats } from "./lexicon.js";
-import { transcribeLocal } from "./stt-local.js";
+import { transcribeLocal, warmStt } from "./stt-local.js";
 import { runCoreAgent, streamCoreAgent, runProAgent, streamProAgent, runAstraAgent, streamAstraAgent, aiConfig, FREE_KEY_ENVS, knowledgeReply } from "./agent.js";
 
 const app = express();
-const metrics={startedAt:new Date().toISOString(),requests:0,chatRequests:0,errors:0,feedback:{up:0,down:0},latencyMs:[]};
+const metrics={startedAt:new Date().toISOString(),requests:0,chatRequests:0,errors:0,feedback:{up:0,down:0},latencyMs:[],
+ voice:{turns:0,sttOk:0,sttFail:0,ttsOk:0,ttsFail:0,interruptions:0,errors:0,byPlan:{},sttMs:[],ttsMs:[],firstTokenMs:[],firstAudioMs:[]}};
+const avg=a=>a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length):null;
+function voiceSummary(){const v=metrics.voice;return{turns:v.turns,sttOk:v.sttOk,sttFail:v.sttFail,ttsOk:v.ttsOk,ttsFail:v.ttsFail,
+ interruptions:v.interruptions,errors:v.errors,byPlan:v.byPlan,avgSttMs:avg(v.sttMs),avgTtsMs:avg(v.ttsMs),
+ avgFirstTokenMs:avg(v.firstTokenMs),avgFirstAudioMs:avg(v.firstAudioMs)};}
+function pushMs(a,ms){if(Number.isFinite(ms)&&ms>=0&&ms<120000){a.push(Math.round(ms));if(a.length>200)a.shift();}}
 app.use((req,res,next)=>{const t=Date.now();metrics.requests++;res.on("finish",()=>{if(res.statusCode>=500)metrics.errors++;const ms=Date.now()-t;metrics.latencyMs.push(ms);if(metrics.latencyMs.length>200)metrics.latencyMs.shift();});next();});
 const port = Number(process.env.PORT || 3001);
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
@@ -92,10 +98,13 @@ function isAdmin(auth) {
   const emails = (process.env.ADMIN_EMAILS || "").split(",").map(v => v.trim().toLowerCase()).filter(Boolean);
   return Boolean(auth?.user?.email && emails.includes(auth.user.email.toLowerCase()));
 }
+const planCache=new Map();
 async function loadPlanId(auth) {
+  const ck=auth?.user?.id; const hit=ck&&planCache.get(ck);
+  if(hit&&hit.exp>Date.now())return hit.plan;
   try {
     const rows = await supabaseUserRequest(auth, "profiles?select=plan_id&limit=1");
-    if (rows?.[0]?.plan_id in PLAN_RANK) return rows[0].plan_id;
+    if (rows?.[0]?.plan_id in PLAN_RANK) { if(ck)planCache.set(ck,{plan:rows[0].plan_id,exp:Date.now()+300000}); return rows[0].plan_id; }
   } catch { /* schema antigo: a cota do banco continua sendo a fonte final */ }
   return null;
 }
@@ -323,7 +332,7 @@ app.get("/api/admin/overview", async (req, res) => {
     paymentProvider: "mercado_pago",
     manualPix: true,
     serviceRoleConfigured: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
-    metrics:{...metrics,avgLatencyMs:metrics.latencyMs.length?Math.round(metrics.latencyMs.reduce((a,b)=>a+b,0)/metrics.latencyMs.length):0,uptimeSec:Math.round(process.uptime())},
+    metrics:{...metrics,voice:voiceSummary(),avgLatencyMs:metrics.latencyMs.length?Math.round(metrics.latencyMs.reduce((a,b)=>a+b,0)/metrics.latencyMs.length):0,uptimeSec:Math.round(process.uptime())},
     plans: PLAN_CATALOG,
     models: MODEL_CATALOG.map(({ id, label, description, minPlan }) => ({ id, label, description, minPlan }))
   });
@@ -600,7 +609,10 @@ app.get("/api/health", (_req, res) => {
     paymentProvider: "mercado_pago",
     manualPix: true,
     naturalVoice: true,
-    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", voiceFlow: "audio-cru+envia-sozinho+erro-por-etapa", sttTest: true, sttModel: "whisper-tiny-local", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, officialPrompt: "igor-2026-12-29", fastFirstToken: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true, followFast: true
+    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", voiceFlow: "audio-cru+envia-sozinho+erro-por-etapa", sttTest: true, sttModel: "whisper-tiny-local", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, officialPrompt: "igor-2026-12-29", fastFirstToken: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true, followFast: true,
+    voiceEngine:{asr:"whisper-tiny-local-ptbr",tts:"edge-neural-ptbr-96kbps",transport:"https-streaming-sse+frases",
+     vad:"adaptativo-eco-ruido",bargeIn:"voz-acima-do-eco-ou-toque",states:["idle","listening","processing","speaking","interrupted","reconnecting","error"],
+     plansBackend:true,metrics:voiceSummary(),realtimeWebrtc:"depende-servico-pago"}
   });
 });
 
@@ -693,10 +705,12 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
     }
     if (v.voice) {
       // Voz: modelo começa já; cota/banco confere em paralelo, sem travar a fala.
-      const quotaPromise = consumeChatQuota(auth);
-      const gen = streamCoreAgent({ ...v, modelOverride: "", tier: "default" });
+      const [q] = await Promise.all([consumeChatQuota(auth), loadPlanId(auth).catch(() => null)]);
+      quota = q;
+      const voiceTier = quota?.plan_id || "free";
+      metrics.voice.turns++; metrics.voice.byPlan[voiceTier]=(metrics.voice.byPlan[voiceTier]||0)+1;
+      const gen = streamCoreAgent({ ...v, modelOverride: "", tier: voiceTier });
       const firstPromise = gen.next();
-      quota = await quotaPromise;
       if (!quota?.allowed) { gen.return?.().catch(() => {}); return res.status(429).json({ code: "LIMIT_REACHED", newChat: true, error: "Limite diário atingido. Abra um novo chat: perguntas comuns continuam pelo conhecimento rápido.", used: quota?.used || 0, limit: quota?.daily_limit || 500 }); }
       res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", "Connection": "keep-alive", "X-Accel-Buffering": "no" });
       const sendV = obj => res.write(`data: ${JSON.stringify(obj)}\n\n`);
@@ -846,11 +860,14 @@ app.post("/api/tts", voiceLimiter, async (req, res) => {
   if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
   const text = typeof req.body?.text === "string" ? req.body.text.replace(/\s+/g, " ").trim().slice(0, 620) : "";
   if (!text) return res.status(400).json({ error: "Texto vazio." });
+  const t0=Date.now();
   try {
     const winner = await synthesizeTts(text, validVoice(req.body?.voice));
-    res.set({ "Content-Type": winner.type, "Cache-Control": "private, max-age=600", "X-Voice-Model": winner.model || "cache" });
+    metrics.voice.ttsOk++; pushMs(metrics.voice.ttsMs,Date.now()-t0);
+    res.set({ "Content-Type": winner.type, "Cache-Control": "private, max-age=600", "X-Voice-Model": winner.model || "cache", "X-Voice-Ms": String(Date.now()-t0) });
     return res.send(winner.buf);
   } catch (e) {
+    metrics.voice.ttsFail++;
     console.error("TTS Edge falhou:", e?.errors?.map(x => x.message).join(" | ") || e?.message);
   }
   return res.status(503).json({ error: "Voz natural indisponível agora." });
@@ -875,6 +892,21 @@ app.post("/api/voice/warm", voiceLimiter, async (req, res) => {
   res.json({ warm: true, voice });
   fetch("https://openrouter.ai/api/v1/models", { method: "GET" }).catch(() => {});
   pregenerateGreetings(voice).catch(() => {});
+  warmStt().catch(() => {}); // modelo ASR pronto antes da primeira fala
+});
+
+// Latência real medida no aparelho (só tempos/etapa, nenhum conteúdo da conversa).
+app.post("/api/voice/event", voiceLimiter, async (req, res) => {
+  const auth = await authenticateRequest(req).catch(() => null);
+  if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
+  const type = String(req.body?.type || ""); const ms = Number(req.body?.ms);
+  if (type === "first_token") pushMs(metrics.voice.firstTokenMs, ms);
+  else if (type === "first_audio") pushMs(metrics.voice.firstAudioMs, ms);
+  else if (type === "stt_client") pushMs(metrics.voice.sttMs, ms);
+  else if (type === "interruption") metrics.voice.interruptions++;
+  else if (type === "error") metrics.voice.errors++;
+  else return res.status(400).json({ error: "Evento inválido." });
+  return res.json({ ok: true });
 });
 
 // Transcrição sem beep: a tela grava com MediaRecorder (sem o reconhecimento
@@ -893,7 +925,7 @@ app.post("/api/transcribe", voiceLimiter, async (req, res) => {
     async () => {
       const text = fixHeardText(cleanText(await transcribeLocal(Buffer.from(match[2], "base64"), format)));
       if (!text) throw new Error("stt local vazio");
-      return text;
+      return { text, model: "whisper-tiny-local" };
     },
     async () => {
       const r = await openRouterAudio("/audio/transcriptions", {
@@ -904,7 +936,7 @@ app.post("/api/transcribe", voiceLimiter, async (req, res) => {
       const data = await r.json().catch(() => ({}));
       const text = fixHeardText(cleanText(data.text));
       if (!r.ok || !text) throw new Error("stt fish " + r.status + " " + JSON.stringify(data).slice(0,160));
-      return text;
+      return { text, model: "fish-reserva" };
     },
     async () => {
       const r = await openRouterAudio("/chat/completions", {
@@ -918,16 +950,19 @@ app.post("/api/transcribe", voiceLimiter, async (req, res) => {
       const data = await r.json().catch(() => ({}));
       const text = fixHeardText(cleanText(data.choices?.[0]?.message?.content));
       if (!r.ok || !text) throw new Error("stt reserva " + r.status + " " + JSON.stringify(data).slice(0,160));
-      return text;
+      return { text, model: "omni-reserva" };
     }
   ];
+  const t0 = Date.now();
   try {
     // Local primeiro (rápido e sem saldo); nuvem só se o local falhar.
     let lastError;
-    for (const fn of attempts) { try { return res.json({ text: await fn() }); } catch (e) { lastError = e; console.error("STT tentativa falhou:", e?.message); } }
+    for (const fn of attempts) { try { const out = await fn(); const ms = Date.now() - t0;
+      metrics.voice.sttOk++; pushMs(metrics.voice.sttMs, ms);
+      return res.json({ text: out.text, model: out.model, ms }); } catch (e) { lastError = e; console.error("STT tentativa falhou:", e?.message); } }
     throw lastError;
   }
-  catch (e) { console.error("STT corrida falhou:", e?.errors?.map(x => x.message).join(" | ") || e?.message); }
+  catch (e) { metrics.voice.sttFail++; console.error("STT corrida falhou:", e?.errors?.map(x => x.message).join(" | ") || e?.message); }
   return res.status(503).json({ error: "Não consegui transcrever agora. Tente de novo." });
 });
 
