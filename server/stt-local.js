@@ -137,7 +137,9 @@ async function transcribeOnce(buf, format, timeoutMs) {
   try {
     const stdout = await new Promise((resolve, reject) => {
       execFile(WHISPER_BIN,
-        ["-m", WHISPER_MODEL, "-l", "pt", "-t", "4", "-bs", "1", "-bo", "1", "-nt", "-np", "-f", tmp],
+        ["-m", WHISPER_MODEL, "-l", "pt", "-t", "4", "-bs", "1", "-bo", "1",
+         "-ac", String(Math.min(1500, Math.max(384, Math.ceil(samples.length / 16000 * 50) + 128))),
+         "-nt", "-np", "-f", tmp],
         { timeout: timeoutMs, killSignal: "SIGKILL", maxBuffer: 1024 * 1024 },
         (err, out, stderr) => {
           if (err) {
