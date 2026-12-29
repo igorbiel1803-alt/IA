@@ -1,5 +1,7 @@
 import OpenAI from "openai";
 import { fixHeardText, focusHeardText } from "./lexicon.js";
+import { expandedReply, expandedStats } from "./knowledge-extra.js";
+export { expandedStats };
 
 // Prompt oficial do Igor (29/12/2026), aplicado inteiro. No modo rápido/voz
 // entra a versão compacta com as mesmas regras, para o primeiro token sair
@@ -376,6 +378,10 @@ export function knowledgeReply(messages, voice = false) {
     return "Sou a IA Academy AI, sua assistente. Pode perguntar.";
   if (/^(o que voce (faz|sabe fazer|consegue fazer)|para que voce serve)$/.test(key))
     return "Posso conversar, responder perguntas, ajudar com texto, código, estudo, receitas, ideias e analisar foto e arquivo que você enviar. É só pedir.";
+  // Conhecimento expandido sem modelo nem cota: conversa natural variada,
+  // definições, tradução, receitas, como-fazer, conversão, conta e calendário.
+  const expanded = expandedReply(key, voice, (messages || []).length);
+  if (expanded) return expanded;
   // Saudações combinadas: "olá bom dia tudo bem" -> responde a saudação e pergunta de volta.
   const greet = key.match(/\b(bom dia|boa tarde|boa noite)\b/);
   const howAreYou = /(tudo bem|tudo beve|como voce ta|como voce esta|como vai|ta bem|to bem|beve)/.test(key);

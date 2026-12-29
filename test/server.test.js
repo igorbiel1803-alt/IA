@@ -1067,7 +1067,7 @@ test("voz nao pendura: STT isolado, prazos duros, fila interrompivel, anti-eco r
   assert.match(html, /compressAudio\(blob\),new Promise/);
   assert.match(html, /nunca fica em Pensando sem responder/);
   assert.match(html, /abort com mesmo turno = prazo estourado/);
-  assert.match(index, /format, 12000/); // teto do STT local na rota
+  assert.match(index, /format, 30000/); // teto do STT local na rota (Render gratis lento)
   // fila de fala interrompivel de verdade + nao ouve o proprio eco
   assert.match(html, /const seq=speechSeq;\s+const job=speechChain/);
   assert.match(html, /seq!==speechSeq\)return/);
@@ -1095,4 +1095,31 @@ test("STT local real: whisper.cpp transcreve WAV pt (se compilado)", async () =>
   const samples = new Float32Array(16000);
   const text = await transcribeLocal(encodeWav(samples), "wav", 20000);
   assert.equal(typeof text, "string");
+});
+
+test("conhecimento expandido sem modelo: conversa, traducao, conta e calendario", async () => {
+  const { knowledgeReply, expandedStats } = await import("../server/agent.js");
+  const ask = q => knowledgeReply([{ role: "user", content: q }]);
+  assert.match(ask("oi tudo bem"), /como você tá/);
+  assert.match(ask("como se diz cachorro em inglês"), /dog/);
+  assert.match(ask("como se diz obrigado em espanhol"), /gracias/);
+  assert.match(ask("sinônimo de feliz"), /contente/);
+  assert.match(ask("antônimo de quente"), /frio/);
+  assert.match(ask("o que é democracia"), /voto/);
+  assert.match(ask("como fazer brigadeiro"), /leite condensado/);
+  assert.match(ask("5 km em metros"), /5\.000 metros/);
+  assert.match(ask("desconto de 20% em 150"), /R\$ 120/);
+  assert.match(ask("área do quadrado de lado 7"), /49/);
+  assert.match(ask("mmc de 4 e 6"), /12/);
+  assert.match(ask("conjuga falar"), /eu falo/);
+  assert.match(ask("qual o maior país do mundo"), /Rússia/);
+  assert.match(ask("estou triste"), /CVV: 188/);
+  assert.match(ask("tem limite"), /sem gastar esse limite/);
+  const st = expandedStats();
+  assert.ok(st.definicoes >= 140 && st.traducoes >= 160 && st.receitas >= 18);
+  // bateria combinavel: milhares de contas/conversoes sem modelo
+  let n = 0;
+  for (let a = 0; a < 50; a++) for (let b = 0; b < 50; b++) { assert.ok(ask(`quanto é ${a} x ${b}`)); n++; }
+  for (let a = 1; a <= 200; a++) { assert.ok(ask(`${a} km em metros`)); n++; }
+  assert.equal(n, 2700);
 });
