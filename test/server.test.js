@@ -359,7 +359,7 @@ test("menu +: câmera/fotos/arquivos, criar imagem/vídeo honesto, plugins e pen
     assert.ok(html.includes(label), label);
   assert.match(html, /capture="environment"/);
   assert.match(html, /image\.pollinations\.ai\/prompt\//);
-  assert.match(html, /makeAnimatedVideo/); assert.match(html, /MediaRecorder/); assert.match(html, /Vídeo de IA completo ainda é pago/); assert.match(html, /vertical 9:16, 6 segundos/); assert.match(html, /Baixar vídeo/);
+  assert.match(html, /makeAnimatedVideo/); assert.match(html, /MediaRecorder/); assert.match(html, /Vídeo de IA completo ainda é pago/); assert.match(html, /vertical 9:16, 4 cenas/); assert.match(html, /Baixar vídeo/); assert.match(html, /Baixar roteiro/); assert.match(html, /videoScript/); assert.match(html, /createMediaStreamDestination/); assert.match(html, /narração na voz escolhida/);
   assert.match(html, /Pensar mais ligado/); assert.ok(html.includes("'profundo'"));
   const agent = await readFile(new URL("../server/agent.js", import.meta.url), "utf8");
   assert.match(agent, /image_url/); assert.match(agent, /nemotron-3\.5-super-vl:free/);
@@ -760,7 +760,7 @@ test("fluxo audio completo: grava cru, envia sozinho, erro por etapa (simulado)"
       "err.stage='transcricao'","Microfone bloqueado","Sua conta desconectou",
       "Gravando… toque de novo para enviar","Erro ao responder: "])
     assert.ok(html.includes(trecho), trecho);
-  assert.doesNotMatch(html, /createMediaStreamDestination/); // nao grava saida processada (saia muda)
+  assert.match(html, /createMediaStreamDestination/); // so mistura narracao no video; microfone grava stream cru
   assert.match(index, /voiceFlow: "audio-cru\+envia-sozinho\+erro-por-etapa"/);
   assert.match(index, /codecs=opus antes do base64/);
   // Simulacao: AudioContext SUSPENSO (caso Android) nao pode gerar audio mudo nem travar.
@@ -979,7 +979,7 @@ test("midia direta e anexos: imagem sem modelo, limites e extracao real de arqui
   const html = await fs.readFile(new URL("../public/index.html", import.meta.url), "utf8");
   for (const t of ["function imageIntent", "function mediaSubject", "Lendo sua foto", "Baixar imagem",
     "Baixar código", "Máximo de 3 anexos", "Arquivo muito grande (máx. 10 MB)", "Foto muito grande (máx. 20 MB)",
-    "Gerando as imagens do vídeo", "setInterval(frame,33)", "tentando de novo"])
+    "gerando as 4 cenas do vídeo", "setInterval(frame,33)", "tentando de novo"])
     assert.ok(html.includes(t), t);
   // Extratores reais (mesmo codigo da pagina) com arquivos gerados de verdade
   const zlib = await import("node:zlib");

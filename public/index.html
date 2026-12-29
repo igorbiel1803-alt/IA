@@ -1318,7 +1318,7 @@ plusMenu.addEventListener('click',e=>{
  else if(action==='photos')document.getElementById('photosInput').click();
  else if(action==='files')document.getElementById('filesInput').click();
  else if(action==='image'){pendingAction='image';input.placeholder='Descreva a imagem que você quer criar…';voiceFallback('Criar imagem: descreva e toque em enviar.');input.focus();}
- else if(action==='video'){pendingAction='video';input.placeholder='Descreva o vídeo que você quer…';voiceFallback('Criar vídeo animado grátis 9:16: descreva sua ideia e toque em enviar. Vídeo de IA completo ainda é pago nos provedores.');input.focus();}
+ else if(action==='video'){pendingAction='video';input.placeholder='Descreva o vídeo que você quer…';voiceFallback('Criar vídeo com narração grátis 9:16, 4 cenas: descreva sua ideia e toque em enviar. Vídeo de IA completo ainda é pago nos provedores.');input.focus();}
  else if(action==='plugins'){voiceFallback('Plugins ainda não estão ligados. Hoje você já tem memória, projetos, modelos e chamada de voz no menu.');}
  else if(action==='think'){
   effort=effort==='profundo'?'equilibrado':'profundo';localStorage.setItem('academy-effort',effort);
@@ -1356,66 +1356,175 @@ function runPendingAction(text){
   makeAnimatedVideo(text);
  }
 }
-/* Vídeo animado real no aparelho: imagem gerada + zoom suave gravado em WebM.
-   Vídeo de IA (texto->vídeo) é pago nos provedores; isto é honesto e grátis. */
+/* Vídeo com narração no aparelho: roteiro de 4 cenas, imagens geradas,
+   movimento de câmera, transições, voz Edge sincronizada e legendas,
+   gravado em MP4/WebM com áudio. Texto->vídeo de IA completo (personagem
+   se mexendo de verdade) é pago nos provedores; isto é o melhor grátis. */
+function videoScript(text){
+ const subject=String(text||'').replace(/\s+/g,' ').trim().slice(0,140)||'uma cena bonita';
+ const short=subject.length>70?subject.slice(0,67).trim()+'…':subject;
+ return [
+  {title:'Abertura',prompt:subject+', wide establishing shot, cinematic vertical scene, dramatic light, ultra detailed',
+   narration:'Olha só: '+short+'.'},
+  {title:'A ação',prompt:subject+', dynamic action shot, camera following the movement, cinematic vertical scene, ultra detailed',
+   narration:'Agora a cena ganha movimento, e a câmera acompanha cada detalhe.'},
+  {title:'De perto',prompt:subject+', emotional close-up, shallow depth of field, cinematic vertical scene, ultra detailed',
+   narration:'De perto, dá pra sentir a emoção desse momento.'},
+  {title:'Final',prompt:subject+', golden hour, epic wide final shot, cinematic vertical scene, ultra detailed',
+   narration:'E assim termina essa história. Gostou? Peça outro vídeo pra mim.'}
+ ];
+}
 async function makeAnimatedVideo(text){
- const box=add('assistant','Gerando as imagens do vídeo… pode levar alguns segundos.');
- const fail=msg=>{box.className='msg error';box.textContent=msg;
+ const scenes=videoScript(text);
+ const box=add('assistant','Montando o roteiro e gerando as 4 cenas do vídeo… pode levar alguns segundos.');
+ const setStatus=t=>{const b=box.querySelector('.msg-body');if(b)b.textContent=t;else box.textContent=t;};
+ const fail=msg=>{box.className='msg error';setStatus(msg);
   history.push({role:'assistant',content:msg});persistMessage('assistant',msg).catch(()=>{});};
  if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream)
   return fail('Este aparelho/navegador não grava vídeo aqui. Sua ideia ficou salva: "'+text+'". Peça "monta o roteiro" que eu preparo o roteiro e o prompt.');
- const loadImg=async(seed,suffix)=>{for(let a=0;a<2;a++){try{const url='https://image.pollinations.ai/prompt/'+encodeURIComponent(text+suffix)+'?width=720&height=1280&nologo=true&seed='+seed;
+ const loadImg=async(prompt,seed)=>{for(let a=0;a<2;a++){try{const url='https://image.pollinations.ai/prompt/'+encodeURIComponent(prompt)+'?width=720&height=1280&nologo=true&seed='+seed;
   const img=new Image();img.crossOrigin='anonymous';
-  await Promise.race([new Promise((res,rej)=>{img.onload=res;img.onerror=rej;img.src=url;}),new Promise((_,rej)=>setTimeout(rej,14000))]);return img;}catch(e){}}return null;};
+  await Promise.race([new Promise((res,rej)=>{img.onload=res;img.onerror=rej;img.src=url;}),new Promise((_,rej)=>setTimeout(rej,20000))]);return img;}catch(e){await new Promise(r=>setTimeout(r,1200));}}return null;};
  try{
   const seed=Math.floor(Math.random()*999999);
-  const imgs=(await Promise.all([loadImg(seed,', cinematic vertical scene'),loadImg(seed+7,', different camera angle, cinematic vertical scene')])).filter(Boolean);
+  /* Imagens e narração em paralelo: cena pronta sem esperar uma por uma. */
+  const [imgsRaw,audioBlobs]=await Promise.all([
+   Promise.all(scenes.map((sc,i)=>loadImg(sc.prompt,seed+i*17))),
+   Promise.all(scenes.map(sc=>fetchTts(sc.narration).catch(()=>null)))
+  ]);
+  const firstImg=imgsRaw.find(Boolean)||null;
+  const imgs=imgsRaw.map(im=>im||firstImg);
+  /* Decodifica a narração pra saber a duração exata de cada cena. */
+  let actx=null;const buffers=[];
+  try{
+   actx=new (window.AudioContext||window.webkitAudioContext)();
+   for(const b of audioBlobs){
+    if(!b){buffers.push(null);continue;}
+    try{buffers.push(await actx.decodeAudioData(await b.arrayBuffer()));}catch(e){buffers.push(null);}
+   }
+  }catch(e){buffers.length=0;scenes.forEach(()=>buffers.push(null));}
+  const hasNarration=buffers.some(Boolean);
+  const durs=scenes.map((sc,i)=>buffers[i]?Math.min(7,Math.max(3,buffers[i].duration+0.55)):3.2);
+  const starts=[];let total=0;for(const d of durs){starts.push(total);total+=d;}
+  setStatus('Gravando seu vídeo com narração… '+Math.round(total)+' segundos, 4 cenas.');
   const cv=document.createElement('canvas');cv.width=720;cv.height=1280;
   const ctx=cv.getContext('2d');
   const stream=cv.captureStream(30);
-  const mime=['video/mp4','video/webm;codecs=vp9','video/webm'].find(m=>{try{return MediaRecorder.isTypeSupported(m);}catch(e){return false;}})||'';
-  const rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:3500000}:undefined);
+  let audioDest=null;
+  if(actx&&hasNarration){
+   try{await actx.resume();audioDest=actx.createMediaStreamDestination();
+    audioDest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));}catch(e){audioDest=null;}
+  }
+  const mime=['video/mp4;codecs=avc1,mp4a','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'].find(m=>{try{return MediaRecorder.isTypeSupported(m);}catch(e){return false;}})||'';
+  const rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:4500000,audioBitsPerSecond:128000}:undefined);
   const chunks=[];rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
   const done=new Promise((res,rej)=>{rec.onstop=res;rec.onerror=()=>rej(new Error('recorder'));});
-  const drawCover=(img,zoom,pan)=>{const s=Math.max(cv.width/img.width,cv.height/img.height)*zoom,w=img.width*s,hh=img.height*s;
-   ctx.drawImage(img,(cv.width-w)/2+pan,(cv.height-hh)/2,w,hh);};
-  const wrap=(t,max)=>{const words=t.split(/\s+/),lines=[];let line='';for(const w of words){if((line+' '+w).trim().length>max){lines.push(line);line=w;}else line=(line+' '+w).trim();}if(line)lines.push(line);return lines.slice(0,4);};
+  const wrap=(t,max)=>{const words=String(t).split(/\s+/),lines=[];let line='';for(const w of words){if((line+' '+w).trim().length>max){lines.push(line);line=w;}else line=(line+' '+w).trim();}if(line)lines.push(line);return lines.slice(0,4);};
+  /* Movimento de câmera por cena: zoom, pan e leve giro, igual cinema. */
+  const moves=[
+   p=>({zoom:1.28-0.2*p,panX:0,panY:-40+50*p,rot:0}),
+   p=>({zoom:1.1+0.22*p,panX:-55+110*p,panY:0,rot:0.008*p}),
+   p=>({zoom:1.32-0.14*p,panX:35-70*p,panY:-25+40*p,rot:-0.006*p}),
+   p=>({zoom:1.08+0.16*p,panX:0,panY:35-55*p,rot:0})
+  ];
+  const drawScene=(i,p,alpha)=>{
+   const img=imgs[i];const m=moves[i%moves.length](Math.min(1,Math.max(0,p)));
+   ctx.save();ctx.globalAlpha=alpha;
+   if(img){
+    const focus=[[0.5,0.42],[0.38,0.55],[0.62,0.35],[0.5,0.6]][i%4];const s=Math.max(cv.width/img.width,cv.height/img.height)*m.zoom,w=img.width*s,hh=img.height*s;
+    ctx.translate(cv.width/2,cv.height/2);ctx.rotate(m.rot);ctx.translate(-cv.width/2,-cv.height/2);
+    ctx.drawImage(img,(cv.width-w)*focus[0]+m.panX,(cv.height-hh)*focus[1]+m.panY,w,hh);
+   }else{
+    const hues=[[26,26,46],[46,16,60],[10,40,50],[60,34,10]][i%4];
+    const g=ctx.createLinearGradient(0,0,cv.width,cv.height);
+    g.addColorStop(0,'rgb('+hues.join(',')+')');g.addColorStop(1,'#000');
+    ctx.fillStyle=g;ctx.fillRect(0,0,cv.width,cv.height);
+    for(let k=0;k<26;k++){const x=(k*173+p*220*(1+k%3))%cv.width,y=(k*269+p*140)%cv.height;
+     ctx.fillStyle='rgba(255,255,255,'+(0.12+0.1*Math.sin(p*9+k))+')';
+     ctx.beginPath();ctx.arc(x,y,3+(k%4),0,7);ctx.fill();}
+   }
+   ctx.restore();
+  };
   rec.start(200);
-  const t0=performance.now(),dur=6000;
+  const t0=performance.now();
+  /* Narração agendada no começo exato de cada cena: voz e legenda juntas. */
+  if(actx&&audioDest){
+   buffers.forEach((buf,i)=>{if(!buf)return;
+    try{const src=actx.createBufferSource();src.buffer=buf;src.connect(audioDest);
+     src.connect(actx.destination);src.start(actx.currentTime+0.12+starts[i]);}catch(e){}
+   });
+  }
   await new Promise(res=>{
    const frame=()=>{
-    const now=performance.now();
-    const t=Math.min(1,(now-t0)/dur);
-    if(box.firstChild)box.firstChild.textContent='Criando seu vídeo animado… '+Math.round(t*100)+'%';
-    const g=ctx.createLinearGradient(0,0,0,cv.height);g.addColorStop(0,'#1a1a2e');g.addColorStop(1,'#000');
-    ctx.fillStyle=g;ctx.fillRect(0,0,cv.width,cv.height);
-    if(imgs.length===1){drawCover(imgs[0],1.05+0.22*t,-30+60*t);}
-    else if(imgs.length>1){
-      if(t<0.45){ctx.globalAlpha=1;drawCover(imgs[0],1.05+0.18*(t/0.45),-25+50*(t/0.45));}
-      else if(t<0.6){const f=(t-0.45)/0.15;ctx.globalAlpha=1;drawCover(imgs[0],1.23,25);ctx.globalAlpha=f;drawCover(imgs[1],1.23-0.18*f,25-50*f);ctx.globalAlpha=1;}
-      else{drawCover(imgs[1],1.05+0.18*((t-0.6)/0.4),-25+50*((t-0.6)/0.4));}
-    }
-    const fade=Math.min(1,t*4,(1-t)*4+0.2);
-    ctx.fillStyle='rgba(0,0,0,'+(0.45*fade)+')';ctx.fillRect(0,cv.height-330,cv.width,330);
-    ctx.fillStyle='rgba(255,255,255,'+fade+')';ctx.font='700 44px system-ui,sans-serif';ctx.textAlign='center';
-    wrap(text,24).forEach((line,i)=>ctx.fillText(line,cv.width/2,cv.height-240+i*56));
-    ctx.font='600 30px system-ui,sans-serif';ctx.fillText('IA Academy AI',cv.width/2,cv.height-40);
-    if(t>=1){clearInterval(iv);res();}
+    const el=(performance.now()-t0)/1000;
+    const t=Math.min(1,el/total);
+    setStatus('Criando seu vídeo… '+Math.round(t*100)+'%');
+    let i=scenes.length-1;for(let k=0;k<scenes.length;k++){if(el<starts[k]+durs[k]){i=k;break;}}
+    const local=Math.min(1,Math.max(0,(el-starts[i])/durs[i]));
+    ctx.fillStyle='#000';ctx.fillRect(0,0,cv.width,cv.height);
+    drawScene(i,local,1);
+    /* Transição suave pra próxima cena nos últimos 0,6s. */
+    const remain=starts[i]+durs[i]-el;
+    if(i<scenes.length-1&&remain<0.6)drawScene(i+1,0,1-remain/0.6);
+    /* Vinheta + brilho passando: sensação de movimento mesmo na foto. */
+    const vg=ctx.createRadialGradient(360,560,320,360,640,900);
+    vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(0,0,0,0.55)');
+    ctx.fillStyle=vg;ctx.fillRect(0,0,cv.width,cv.height);
+    const sweep=((el%4)/4)*1400-350;
+    const sg=ctx.createLinearGradient(sweep,0,sweep+260,0);
+    sg.addColorStop(0,'rgba(255,255,255,0)');sg.addColorStop(0.5,'rgba(255,255,255,0.07)');sg.addColorStop(1,'rgba(255,255,255,0)');
+    ctx.fillStyle=sg;ctx.fillRect(0,0,cv.width,cv.height);
+    /* Etiqueta da cena */
+    ctx.fillStyle='rgba(0,0,0,0.55)';
+    const label='Cena '+(i+1)+' de 4 · '+scenes[i].title;
+    ctx.font='600 30px system-ui,sans-serif';
+    const lw=ctx.measureText(label).width+44;
+    ctx.beginPath();ctx.roundRect(28,44,lw,56,28);ctx.fill();
+    ctx.fillStyle='#fff';ctx.textAlign='left';ctx.fillText(label,50,82);
+    /* Legenda sincronizada com a narração, palavra acendendo no ritmo. */
+    const words=scenes[i].narration.split(/\s+/);
+    const spoken=Math.floor(local*words.length);
+    ctx.fillStyle='rgba(0,0,0,0.62)';ctx.fillRect(0,cv.height-360,cv.width,360);
+    ctx.textAlign='center';ctx.font='700 42px system-ui,sans-serif';
+    const lines=wrap(scenes[i].narration,26);
+    lines.forEach((line,li)=>{
+     const lineWords=line.split(/\s+/);
+     const before=lines.slice(0,li).join(' ').split(/\s+/).filter(Boolean).length;
+     const widths=lineWords.map(w=>ctx.measureText(w+' ').width);
+     let x=cv.width/2-widths.reduce((a,b)=>a+b,0)/2;
+     ctx.textAlign='left';
+     lineWords.forEach((w,wi)=>{
+      ctx.fillStyle=(before+wi)<spoken?'#ffd54a':'#ffffff';
+      ctx.fillText(w,x,cv.height-250+li*56);x+=widths[wi];
+     });
+    });
+    ctx.textAlign='center';ctx.font='600 30px system-ui,sans-serif';ctx.fillStyle='#fff';
+    ctx.fillText('IA Academy AI',cv.width/2,cv.height-56);
+    /* Barra de progresso */
+    ctx.fillStyle='rgba(255,255,255,0.25)';ctx.fillRect(0,cv.height-10,cv.width,10);
+    ctx.fillStyle='#ffd54a';ctx.fillRect(0,cv.height-10,cv.width*t,10);
+    if(el>=total){clearInterval(iv);res();}
    };
    const iv=setInterval(frame,33);frame();
-   setTimeout(()=>{clearInterval(iv);res();},dur+3000);
+   setTimeout(()=>{clearInterval(iv);res();},total*1000+4000);
   });
   rec.stop();await done;
+  if(actx)actx.close().catch(()=>{});
   const type=mime.includes('mp4')?'video/mp4':'video/webm';
   const blob=new Blob(chunks,{type});
   if(!blob.size)throw new Error('vazio');
   const vurl=URL.createObjectURL(blob);
-  box.textContent='Seu vídeo animado está pronto: vertical 9:16, 6 segundos, com movimento e legenda.'+(imgs.length?'':' O serviço grátis de imagem não respondeu, então fiz com fundo animado e sua legenda.')+' Vídeo de IA completo ainda é pago nos provedores, então fiz este animado grátis da sua ideia:';
+  const roteiro=scenes.map((sc,i)=>'Cena '+(i+1)+' ('+sc.title+'): '+sc.narration).join('\n');
+  setStatus('Seu vídeo está pronto: vertical 9:16, 4 cenas, '+Math.round(total)+' segundos, com movimento de câmera, transições, legendas'+(hasNarration?' e narração na voz escolhida':' (a narração não saiu agora, foi com legendas)')+'.'+(firstImg?'':' O serviço grátis de imagem não respondeu, então fiz com fundo animado.')+' Vídeo de IA completo ainda é pago nos provedores, então fiz este com narração grátis da sua ideia:');
   const v=document.createElement('video');v.className='gen';v.src=vurl;v.controls=true;v.playsInline=true;v.loop=true;
   box.appendChild(v);
   const a=document.createElement('a');a.href=vurl;a.download='ia-academy-video.'+(type==='video/mp4'?'mp4':'webm');a.textContent='Baixar vídeo';
   box.appendChild(document.createElement('br'));box.appendChild(a);
-  const msg='Vídeo animado criado: '+text;
+  const rurl=URL.createObjectURL(new Blob(['Roteiro do vídeo: '+text+'\n\n'+roteiro+'\n'],{type:'text/plain'}));
+  const ra=document.createElement('a');ra.href=rurl;ra.download='ia-academy-roteiro.txt';ra.textContent='Baixar roteiro';
+  box.appendChild(document.createTextNode('  ·  '));box.appendChild(ra);
+  const pre=document.createElement('pre');pre.textContent=roteiro;box.appendChild(pre);
+  const msg='Vídeo com narração criado: '+text+'\n'+roteiro;
   history.push({role:'assistant',content:msg});persistMessage('assistant',msg).catch(()=>{});
   chat.scrollTop=chat.scrollHeight;
  }catch(e){
