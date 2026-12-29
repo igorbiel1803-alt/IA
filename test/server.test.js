@@ -893,3 +893,18 @@ test("master prompt voz: barge-in anti-eco, estados, latencia, plano na voz", as
   assert.equal(ev.status, 401); // latencia so logado
   } finally { proc.kill(); }
 });
+
+test("pedido de video nao trava em Preparando resposta", async () => {
+  const { knowledgeReply } = await import("../server/agent.js");
+  const ask = q => knowledgeReply([{ role: "user", content: q }]);
+  // frase exata do print do Igor: responde na hora, sem modelo
+  assert.match(ask("Precisa que você gere um vídeo para mim"), /Qual vídeo você quer/);
+  assert.match(ask("gere um vídeo de cachorro correndo"), /Vídeo de cachorro correndo/);
+  assert.equal(ask("como gerar vídeo no celular"), null); // pergunta continua no modelo
+  const html = await (await import("node:fs/promises")).readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  assert.match(html, /function videoIntent/);
+  assert.match(html, /pendingAction='video'/);
+  assert.match(html, /deadline\(12000/); // streaming com prazo curto
+  assert.match(html, /deadline\(10000/); // fallback tambem
+  assert.match(html, /Demorou demais e eu parei para não travar/);
+});

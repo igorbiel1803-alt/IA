@@ -675,9 +675,26 @@ let _warmed=0;function warmText(){const n=Date.now();if(n-_warmed<60000)return;_
 fetch('/api/health',{cache:'no-store'}).then(r=>r.json()).then(h=>{if(h.aiConfigured){statusEl.textContent='IA conectada';dot.style.background='#adadad';}else{statusEl.textContent='Servidor online · IA não configurada';dot.style.background='#aaaaaa';add('error','O site está online, mas o serviço de IA ainda precisa de uma chave de provedor configurada no servidor para responder.');}}).catch(()=>{statusEl.textContent='Não foi possível conectar';dot.style.background='#929292';});
 input.addEventListener('input',()=>{input.style.height='auto';input.style.height=Math.min(input.scrollHeight,180)+'px';});
 input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();form.requestSubmit();}});
+function videoIntent(text){
+ const n=String(text||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
+ if(!/\bvideo\b/.test(n)||/^(como|o que|qual|por que|roteiro|prompt)\b/.test(n))return null;
+ if(!/\b(gere|gera|gerar|crie|cria|criar|faca|faz|fazer|monte|monta|montar|produza|produzir|quero|preciso|precisa|manda|mostra)\b/.test(n))return null;
+ let subject='';
+ const m=n.match(/\bvideo\b(?: animado)?(?: para mim| pra mim)?(?: de| do| da| sobre| com| mostrando) (.+)$/)||n.match(/\bvideo\b (.+)$/);
+ if(m)subject=m[1].replace(/^(para mim|pra mim|por favor)\s*/,'').replace(/\s+(para mim|pra mim|por favor)$/,'').trim();
+ if(/^(para mim|pra mim|por favor|animado|curto|vertical)$/.test(subject))subject='';
+ return {subject};
+}
 form.onsubmit=async e=>{
  e.preventDefault();const rawText=input.value.trim();if(!rawText&&!attachments.length)return;
  if(pendingAction){if(!rawText){voiceFallback('Descreva primeiro, depois toque em enviar.');return;}input.value='';input.style.height='auto';runPendingAction(rawText);return;}
+ const videoAsk=!attachments.length?videoIntent(rawText):null;
+ if(videoAsk){input.value='';input.style.height='auto';welcome.classList.add('hidden');cards.classList.add('hidden');pendingAction='video';
+  if(videoAsk.subject){runPendingAction(videoAsk.subject);}
+  else{add('user',rawText);history.push({role:'user',content:rawText});persistMessage('user',rawText).catch(()=>{});
+   const ask='Claro! Qual vídeo você quer? Me descreve a cena, por exemplo: um cachorro correndo na praia.';add('assistant',ask);history.push({role:'assistant',content:ask});persistMessage('assistant',ask).catch(()=>{});
+   input.placeholder='Descreva o vídeo que você quer…';input.focus();chat.scrollTop=chat.scrollHeight;}
+  return;}
  const textFiles=attachments.filter(a=>a.text);
  const text=(rawText||'Analise o anexo, por favor.')+(textFiles.length?'\n\n'+textFiles.map(a=>'[Arquivo '+a.name+']\n'+a.text).join('\n\n'):'');
  const sentAttachments=attachments;attachments=[];renderAttachments();
@@ -685,8 +702,14 @@ form.onsubmit=async e=>{
  const userBox=add('user',rawText||'Anexo enviado');
  sentAttachments.filter(a=>a.dataUrl).forEach(a=>{const img=document.createElement('img');img.className='attached';img.src=a.dataUrl;img.alt=a.name;userBox.appendChild(img);});
  history.push({role:'user',content:text.slice(0,12000)});send.disabled=true;persistMessage('user',text).catch(()=>{});const wait=add('assistant','Preparando resposta…');const payload=JSON.stringify({messages:history.slice(-6),projectContext:activeProjectContext,modelId:document.getElementById('modelSelect').value,effort:(effort==='profundo'?'profundo':'rapido'),voice:false,agent:document.getElementById('agentSelect').value,personality:document.getElementById('personalitySelect').value,language:document.getElementById('languageSelect').value,webSearch:document.getElementById('webSearchToggle').checked,memoryEnabled:document.getElementById('memoryToggle').checked,attachments:sentAttachments.filter(a=>a.dataUrl).map(a=>({name:a.name,type:a.type,dataUrl:a.dataUrl}))});
- try{let reply='';try{callAbort=new AbortController();const r=await fetch('/api/chat/stream',{method:'POST',headers:await authHeaders(),body:payload,signal:callAbort.signal});if(!r.ok||!r.body){const d=await r.json().catch(()=>({}));const er=new Error(d.error||('Erro '+r.status));er.code=d.code;er.newChat=d.newChat;throw er;}const reader=r.body.getReader(),dec=new TextDecoder();let buf='';while(true){const {done,value}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});const parts=buf.split('\n\n');buf=parts.pop();for(const part of parts){if(!part.startsWith('data:'))continue;const data=JSON.parse(part.slice(5));if(data.error){const er=new Error(data.error);er.code=data.code;er.newChat=data.newChat;throw er;}if(data.delta){reply+=data.delta;wait.textContent=reply;chat.scrollTop=chat.scrollHeight;}}}if(!reply)throw new Error('Resposta vazia');}catch(streamErr){if(reply||streamErr.code==='LIMIT_REACHED'||streamErr.newChat)throw streamErr;const r=await fetch('/api/chat',{method:'POST',headers:await authHeaders(),body:payload});const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||streamErr.message);reply=data.reply;wait.textContent=reply;}history.push({role:'assistant',content:reply});persistMessage('assistant',reply).catch(()=>{});}
- catch(err){if(err.code==='LIMIT_REACHED'||err.newChat||/limite (grátis|diário) atingido/i.test(err.message)){wait.remove();showLimitNewChat(err.message);}else{wait.className='msg error';wait.textContent='Não foi possível concluir: '+err.message;}history.pop();if(/entre na sua conta/i.test(err.message))authGate.classList.remove('hidden');}
+ try{let reply='';const deadline=async(ms,fn)=>{const c=new AbortController();callAbort=c;let timed=false;const t=setTimeout(()=>{timed=true;c.abort();},ms);
+   try{return await fn(c.signal);}catch(e){if(timed){const er=new Error('Demorou demais e eu parei para não travar. Toque em enviar de novo.');er.code='TIMEOUT';throw er;}throw e;}finally{clearTimeout(t);}};
+  try{await deadline(12000,async signal=>{const r=await fetch('/api/chat/stream',{method:'POST',headers:await authHeaders(),body:payload,signal});if(!r.ok||!r.body){const d=await r.json().catch(()=>({}));const er=new Error(d.error||('Erro '+r.status));er.code=d.code;er.newChat=d.newChat;throw er;}const reader=r.body.getReader(),dec=new TextDecoder();let buf='';while(true){const {done,value}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});const parts=buf.split('\n\n');buf=parts.pop();for(const part of parts){if(!part.startsWith('data:'))continue;const data=JSON.parse(part.slice(5));if(data.error){const er=new Error(data.error);er.code=data.code;er.newChat=data.newChat;throw er;}if(data.delta){reply+=data.delta;wait.textContent=reply;chat.scrollTop=chat.scrollHeight;}}}});if(!reply)throw new Error('Resposta vazia');}
+  catch(streamErr){if(reply||streamErr.code==='LIMIT_REACHED'||streamErr.newChat||streamErr.code==='TIMEOUT')throw streamErr;
+   reply=await deadline(10000,async signal=>{const r=await fetch('/api/chat',{method:'POST',headers:await authHeaders(),body:payload,signal});const data=await r.json().catch(()=>({}));if(!r.ok){const er=new Error(data.error||streamErr.message);er.code=data.code;er.newChat=data.newChat;throw er;}return data.reply;});
+   if(!reply)throw new Error('Resposta vazia');wait.textContent=reply;}
+  history.push({role:'assistant',content:reply});persistMessage('assistant',reply).catch(()=>{});}
+ catch(err){if(err.code==='LIMIT_REACHED'||err.newChat||/limite (grátis|diário) atingido/i.test(err.message)){wait.remove();showLimitNewChat(err.message);}else{wait.className='msg error';wait.textContent=err.code==='TIMEOUT'?err.message:'Não foi possível concluir: '+err.message;if(rawText&&!input.value)input.value=rawText;}history.pop();if(/entre na sua conta/i.test(err.message))authGate.classList.remove('hidden');}
  send.disabled=false;input.focus();
 };
 /* Microfone + chamada de voz: gravação própria (sem beep do Google),

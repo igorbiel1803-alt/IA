@@ -286,6 +286,17 @@ export function knowledgeReply(messages, voice = false) {
     return "Qual mensagem aparece quando você abre? Primeira verificação: abra em aba anônima e confira se o endereço está digitado certo; me manda o erro que eu te digo o próximo passo.";
   if (/minha ideia e otima/.test(key))
     return "Me conta a ideia em uma frase que eu te digo o que é bom nela, o maior risco e um próximo passo. Sem saber qual é, eu estaria inventando.";
+  // Pedido de vídeo: responde na hora, sem cair no modelo (que travava em
+  // "Preparando resposta..."). A página gera o vídeo animado direto; aqui
+  // (voz/cache antigo) pede a cena ou confirma o tema.
+  if (/\bvideo\b/.test(key) && /\b(gere|gera|gerar|crie|cria|criar|faca|faz|fazer|monte|monta|montar|produza|produzir|quero|preciso|precisa|manda|mostra)\b/.test(key) && !/^(como|o que|qual|por que|roteiro|prompt)\b/.test(key)) {
+    const vm = key.match(/\bvideo\b(?: animado)?(?: para mim| pra mim)?(?: de| do| da| sobre| com| mostrando) (.+)$/);
+    const tema = vm ? vm[1].replace(/\s+(para mim|pra mim|por favor)$/, "").trim() : "";
+    if (tema && !/^(para mim|pra mim|por favor|animado|curto|vertical)$/.test(tema))
+      return voice ? `Vídeo de ${tema}: abre o botão de mais, toca em Criar vídeo e descreve a cena que eu gero na hora.`
+                   : `Vídeo de ${tema}: toque no botão de mais, depois em Criar vídeo, e descreva a cena que eu gero o vídeo animado na hora.`;
+    return "Claro! Qual vídeo você quer? Me descreve a cena, por exemplo: um cachorro correndo na praia.";
+  }
   // Pedido de criação ouvido picado ("fazer um cachorro correndo"): responder
   // o assunto e confirmar o formato, nunca devolver saudação genérica.
   const criar = key.match(/(?:fazer|criar|desenhar|desenha|gerar|gera|quero|manda|mostra)(?: um| uma)? ([a-z ]*?(?:cachorro|cachorra|gato|gata|cavalo|passaro|peixe|carro|moto|pessoa|menino|menina)[a-z ]*)$/);
