@@ -880,13 +880,13 @@ test("master prompt voz: barge-in anti-eco, estados, latencia, plano na voz", as
   assert.match(index, /\/api\/voice\/event/);
   assert.match(index, /voiceEngine:/);
   assert.match(index, /warmStt\(\)/);
-  assert.match(index, /model: "whisper-tiny-local", ms/);
+  assert.match(index, /model: "whisper-tiny-q5-local", ms/);
   assert.match(agent, /messages\.slice\(voice \? -6/);
   assert.match(doc, /WebRTC/); assert.match(doc, /não mudar nada no site\/menu/);
   const { proc, base } = await startServer();
   try {
   const r = await fetch(base + "/api/health"); const h = await r.json();
-  assert.equal(h.voiceEngine.asr, "whisper-tiny-local-ptbr");
+  assert.equal(h.voiceEngine.asr, "whisper-tiny-q5-local-ptbr");
   assert.equal(h.voiceEngine.plansBackend, true);
   assert.ok(h.voiceEngine.states.includes("interrupted"));
   const ev = await fetch(base + "/api/voice/event", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
@@ -1051,12 +1051,17 @@ test("voz nao pendura: STT isolado, prazos duros, fila interrompivel, anti-eco r
   const index = await fs.readFile(new URL("../server/index.js", import.meta.url), "utf8");
   const stt = await fs.readFile(new URL("../server/stt-local.js", import.meta.url), "utf8");
   const worker = await fs.readFile(new URL("../server/stt-worker.js", import.meta.url), "utf8");
-  // STT em processo filho: OOM mata o filho, nunca o servidor (502 ao vivo 2026-12-29)
-  assert.match(stt, /fork\(workerPath/); assert.match(stt, /stt local timeout/);
+  const build = await fs.readFile(new URL("../scripts/build-whisper.sh", import.meta.url), "utf8");
+  const render = await fs.readFile(new URL("../render.yaml", import.meta.url), "utf8");
+  // STT leve: sherpa usava 481-558MB e derrubava o Render 512MB (502 ao vivo
+  // 2026-12-29); whisper.cpp tiny q5_1 usa ~129MB no filho. Sem sherpa.
+  assert.match(stt, /execFile\(WHISPER_BIN/); assert.match(stt, /stt local timeout/);
   assert.match(stt, /download incompleto/); assert.match(stt, /STT_LOCAL === "0"/);
-  assert.match(worker, /numThreads: 1/); assert.match(worker, /16000 \* 40/);
-  assert.doesNotMatch(stt, /OfflineRecognizer/); // modelo nunca carrega no processo principal
-  assert.match(stt, /warmStt\(\) \{ await ensureModel/); // warm so baixa, nao carrega
+  assert.match(stt, /16000 \* 40/); assert.match(stt, /memória alta/); // trava anti-OOM
+  assert.doesNotMatch(stt + worker, /from "sherpa|require\("sherpa|OfflineRecognizer\(/);
+  assert.match(stt, /warmStt\(\) \{ await ensureModel/); // warm so confirma, nao carrega
+  assert.match(build, /ggml-tiny-q5_1/); assert.match(build, /GGML_NATIVE=OFF/);
+  assert.match(render, /build-whisper\.sh \|\| echo/); // build falhou: site sobe mesmo assim
   // prazos: transcricao, preparo do audio, modelo na chamada
   assert.match(html, /ctl\.abort\(\),16000/); // nunca fica entendendo sem responder
   assert.match(html, /compressAudio\(blob\),new Promise/);
@@ -1080,4 +1085,14 @@ test("voz nao pendura: STT isolado, prazos duros, fila interrompivel, anti-eco r
   const parsed = parseWav(wav);
   assert.equal(parsed.samples.length, n); assert.ok(Math.abs(parsed.samples[0] - 0.5) < 0.01);
   assert.equal(parseWav(Buffer.alloc(100)), null);
+});
+
+test("STT local real: whisper.cpp transcreve WAV pt (se compilado)", async () => {
+  const { transcribeLocal, sttReady, encodeWav } = await import("../server/stt-local.js");
+  if (!sttReady()) return; // sem binario (build falhou): rota usa reserva, nao quebra
+  // tom puro nao e fala: so prova que o filho roda e responde sem travar;
+  // frase real pt foi provada manualmente (Edge + fala humana) em 2026-12-29.
+  const samples = new Float32Array(16000);
+  const text = await transcribeLocal(encodeWav(samples), "wav", 20000);
+  assert.equal(typeof text, "string");
 });

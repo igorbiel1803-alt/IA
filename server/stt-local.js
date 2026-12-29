@@ -1,39 +1,52 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { fork } from "node:child_process";
+import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-// STT local grátis (Whisper tiny int8 via sherpa-onnx): o OpenRouter passou a
-// exigir saldo para áudio mesmo nos modelos :free (402), então a transcrição
-// roda no próprio servidor, sem chave, sem Google e sem beep.
-// O reconhecimento roda em PROCESSO FILHO (stt-worker.js): medido em
-// 2026-12-29, o modelo usa 481 MB de RSS ao carregar e 558 MB ao transcrever;
-// no Render grátis (512 MB) isso derrubava o servidor inteiro (502 em
-// /api/transcribe/test, reinício e novo download de 103 MB). Isolado, quem
-// morre é só o filho e a rota cai para a reserva na nuvem.
-export const MODEL_DIR = path.join(os.tmpdir(), "ia-academy-whisper-tiny");
-const BASE = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny/resolve/main";
-// Tamanhos mínimos reais: arquivo truncado nunca é aceito como modelo pronto
-// (antes bastava >10 KB e o nativo quebrava ao carregar o arquivo cortado).
-const FILES = [
-  ["tiny-encoder.int8.onnx", 10_000_000],
-  ["tiny-decoder.int8.onnx", 80_000_000],
-  ["tiny-tokens.txt", 500_000]
-];
+// STT local grátis: whisper.cpp tiny quantizado (q5_1, modelo de 32 MB),
+// compilado no build do Render por scripts/build-whisper.sh.
+// Por que não sherpa-onnx: medido em 2026-12-29, o Whisper tiny int8 via
+// sherpa usava 481 MB de RSS ao carregar e 558 MB ao transcrever; mesmo em
+// processo filho, pai+filho passavam dos 512 MB do Render grátis e o OOM
+// derrubava o servidor inteiro (502 em /api/transcribe/test, root fora).
+// whisper.cpp medido no mesmo áudio pt: filho com ~129 MB de RSS, pai Node
+// com ~87 MB = ~216 MB no total, sobra metade do plano. Transcreveu certo
+// voz sintética ("Oi, Igor! Minha voz está funcionando!") e fala humana pt.
+// Sem chave, sem saldo, sem Google e sem beep. Se o binário/modelo não
+// existirem (build falhou), lança erro claro e a rota usa a reserva na
+// nuvem — o site nunca cai por causa do STT.
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+export const WHISPER_BIN = process.env.WHISPER_BIN || path.join(ROOT, "vendor", "whisper", "whisper-cli");
+export const WHISPER_MODEL = process.env.WHISPER_MODEL || path.join(ROOT, "vendor", "whisper", "ggml-tiny-q5_1.bin");
+const MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin";
+const MODEL_MIN = 30_000_000; // arquivo truncado nunca é aceito como pronto
 
+export function sttReady() {
+  try {
+    fs.accessSync(WHISPER_BIN, fs.constants.X_OK);
+    return fs.statSync(WHISPER_MODEL).size >= MODEL_MIN;
+  } catch { return false; }
+}
+
+// Reserva: se o build baixou o binário mas não o modelo, baixa em runtime
+// (32 MB, uma vez). Sem binário não há o que baixar: erro claro na hora.
+let modelJob = null;
 export async function ensureModel() {
-  fs.mkdirSync(MODEL_DIR, { recursive: true });
-  for (const [file, minSize] of FILES) {
-    const dest = path.join(MODEL_DIR, file);
-    if (fs.existsSync(dest) && fs.statSync(dest).size >= minSize) continue;
-    const r = await fetch(`${BASE}/${file}`, { signal: AbortSignal.timeout(120000) });
-    if (!r.ok) throw new Error(`modelo STT ${file}: ${r.status}`);
-    const tmp = `${dest}.${process.pid}.tmp`;
+  if (sttReady()) return true;
+  try { fs.accessSync(WHISPER_BIN, fs.constants.X_OK); }
+  catch { throw new Error("stt local indisponível: whisper-cli não compilado no build"); }
+  if (!modelJob) modelJob = (async () => {
+    fs.mkdirSync(path.dirname(WHISPER_MODEL), { recursive: true });
+    const r = await fetch(MODEL_URL, { signal: AbortSignal.timeout(120000) });
+    if (!r.ok) throw new Error(`modelo STT: ${r.status}`);
+    const tmp = `${WHISPER_MODEL}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, Buffer.from(await r.arrayBuffer()));
-    if (fs.statSync(tmp).size < minSize) { fs.rmSync(tmp, { force: true }); throw new Error(`modelo STT ${file}: download incompleto`); }
-    fs.renameSync(tmp, dest);
-  }
+    if (fs.statSync(tmp).size < MODEL_MIN) { fs.rmSync(tmp, { force: true }); throw new Error("modelo STT: download incompleto"); }
+    fs.renameSync(tmp, WHISPER_MODEL);
+    return true;
+  })().finally(() => { modelJob = null; });
+  return modelJob;
 }
 
 export function parseWav(buf) {
@@ -73,63 +86,69 @@ export function resample(samples, rate) {
   return out;
 }
 
-// Filho único e fila serial: duas transcrições juntas dobrariam a memória.
-// Filho ocioso morre em 45 s e devolve a memória ao servidor.
-let worker = null, workerSeq = 0, idleTimer = null, disabledUntil = 0, intentionalKill = false;
-let queue = Promise.resolve();
-const pending = new Map();
-
-function killWorker() {
-  if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
-  if (worker) { intentionalKill = true; try { worker.kill("SIGKILL"); } catch {} worker = null; }
+// WAV PCM16 mono 16 kHz: único formato que o whisper-cli lê direto.
+export function encodeWav(samples) {
+  const buf = Buffer.alloc(44 + samples.length * 2);
+  buf.write("RIFF", 0); buf.writeUInt32LE(36 + samples.length * 2, 4);
+  buf.write("WAVEfmt ", 8); buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(16000, 24); buf.writeUInt32LE(32000, 28);
+  buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34);
+  buf.write("data", 36); buf.writeUInt32LE(samples.length * 2, 40);
+  for (let i = 0; i < samples.length; i++)
+    buf.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(samples[i] * 32767))), 44 + i * 2);
+  return buf;
 }
 
-function getWorker() {
-  if (worker && !worker.killed && worker.connected) return worker;
-  const workerPath = fileURLToPath(new URL("./stt-worker.js", import.meta.url));
-  worker = fork(workerPath, [], { serialization: "advanced", stdio: ["ignore", "ignore", "inherit", "ipc"] });
-  worker.on("message", msg => {
-    const p = pending.get(msg?.id);
-    if (!p) return;
-    pending.delete(msg.id);
-    clearTimeout(p.timer);
-    if (msg.ok) p.resolve(msg.text); else p.reject(new Error(msg.error || "stt local falhou"));
-  });
-  worker.on("exit", (code, signal) => {
-    worker = null;
-    const ours = intentionalKill; intentionalKill = false;
-    // Morto por falta de memória: não insiste por 10 min (cada tentativa
-    // derrubaria de novo); a rota usa a reserva na nuvem nesse período.
-    if (signal === "SIGKILL" && !ours) disabledUntil = Date.now() + 10 * 60 * 1000;
-    for (const [id, p] of pending) { pending.delete(id); clearTimeout(p.timer); p.reject(new Error("stt local interrompido (" + (signal || code) + ")")); }
-  });
-  worker.on("error", () => {});
-  return worker;
+async function decodeAudio(buf, format) {
+  if (format === "wav") return parseWav(buf);
+  if (format === "mp3") {
+    const { MPEGDecoder } = await import("mpg123-decoder");
+    const decoder = new MPEGDecoder();
+    try {
+      await decoder.ready;
+      const decoded = decoder.decode(buf);
+      const ch = decoded.channelData[0];
+      if (!ch?.length) throw new Error("mp3 sem amostras");
+      return { samples: resample(ch, decoded.sampleRate), sampleRate: 16000 };
+    } finally { decoder.free(); }
+  }
+  return null;
 }
+
+// Fila serial: duas transcrições juntas dobrariam CPU/memória do filho.
+let queue = Promise.resolve(), seq = 0;
 
 async function transcribeOnce(buf, format, timeoutMs) {
   if (process.env.STT_LOCAL === "0") throw new Error("stt local desligado (STT_LOCAL=0)");
-  if (Date.now() < disabledUntil) throw new Error("stt local pausado após falta de memória");
-  await ensureModel(); // só baixa os arquivos; quem carrega o modelo é o filho
-  const child = getWorker();
-  const id = ++workerSeq;
-  if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+  // Trava de segurança: se o pai já estiver pesado, nem tenta o filho —
+  // melhor a reserva na nuvem do que arriscar OOM no servidor inteiro.
+  if (process.memoryUsage().rss > 320 * 1024 * 1024)
+    throw new Error("stt local pausado: servidor com memória alta");
+  await ensureModel();
+  const wave = await decodeAudio(buf, format);
+  if (!wave?.samples?.length) throw new Error("formato de áudio não suportado localmente: " + format);
+  // Teto de 40 s: fala da chamada tem no máximo 25 s; acima disso só gasta
+  // tempo e faz a tela ficar "entendendo" sem responder.
+  const samples = wave.samples.length > 16000 * 40
+    ? wave.samples.subarray(0, 16000 * 40) : wave.samples;
+  const tmp = path.join(os.tmpdir(), `ia-academy-stt-${process.pid}-${++seq}.wav`);
+  fs.writeFileSync(tmp, encodeWav(samples));
   try {
-    return await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        pending.delete(id);
-        killWorker(); // nunca pendura em "entendendo": mata e responde erro
-        reject(new Error("stt local timeout"));
-      }, timeoutMs);
-      pending.set(id, { resolve, reject, timer });
-      child.send({ id, format, data: buf }, err => {
-        if (err && pending.delete(id)) { clearTimeout(timer); reject(new Error("stt local indisponível")); }
-      });
+    const stdout = await new Promise((resolve, reject) => {
+      execFile(WHISPER_BIN,
+        ["-m", WHISPER_MODEL, "-l", "pt", "-t", "2", "-nt", "-np", "-f", tmp],
+        { timeout: timeoutMs, killSignal: "SIGKILL", maxBuffer: 1024 * 1024 },
+        (err, out, stderr) => {
+          if (err) {
+            const killed = err.killed || err.signal === "SIGKILL";
+            reject(new Error(killed ? "stt local timeout"
+              : "stt local falhou: " + String(stderr || err.message).slice(0, 160)));
+          } else resolve(out);
+        });
     });
-  } finally {
-    if (worker && !idleTimer) idleTimer = setTimeout(killWorker, 45000);
-    idleTimer?.unref?.();
-  }
+    return String(stdout || "").replace(/\s+/g, " ").trim();
+  } finally { fs.rmSync(tmp, { force: true }); }
 }
 
 export function transcribeLocal(buf, format, timeoutMs = 12000) {
@@ -138,8 +157,6 @@ export function transcribeLocal(buf, format, timeoutMs = 12000) {
   return job;
 }
 
-// Pré-aquecimento seguro: baixa os arquivos do modelo SEM carregar o
-// reconhecimento na memória (carregar aqui era o que derrubava o servidor
-// só de abrir a chamada de voz).
+// Pré-aquecimento seguro: só confirma binário+modelo (baixa o modelo se
+// faltar). Nunca carrega reconhecimento no processo principal.
 export async function warmStt() { await ensureModel(); return true; }
-export function sttReady() { return Boolean(worker); }

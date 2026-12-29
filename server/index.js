@@ -7,7 +7,7 @@ import { rateLimit } from "express-rate-limit";
 import crypto from "node:crypto";
 import { paymentConfig, createMercadoPagoCheckout, verifyMercadoPagoSignature, fetchMercadoPagoEvent, mpRequest } from "./payments.js";
 import { sttPrompt, fixHeardText, lexiconStats } from "./lexicon.js";
-import { transcribeLocal, warmStt } from "./stt-local.js";
+import { transcribeLocal, warmStt, sttReady } from "./stt-local.js";
 import { runCoreAgent, streamCoreAgent, runProAgent, streamProAgent, runAstraAgent, streamAstraAgent, aiConfig, FREE_KEY_ENVS, knowledgeReply } from "./agent.js";
 
 const app = express();
@@ -625,8 +625,8 @@ app.get("/api/health", (_req, res) => {
     adminConfigured: Boolean((process.env.ADMIN_EMAILS || "").trim()),
     serviceRoleConfigured: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
     naturalVoice: true,
-    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", voiceFlow: "audio-cru+envia-sozinho+erro-por-etapa", sttTest: true, sttModel: "whisper-tiny-local", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", mediaIntentDirect: "video+imagem-sem-modelo", attachmentsLimits: "3-anexos-foto20mb-doc10mb", officialProject: true, officialPrompt: "igor-2026-12-29", fastFirstToken: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true, followFast: true,
-    voiceEngine:{asr:"whisper-tiny-local-ptbr",tts:"edge-neural-ptbr-96kbps",transport:"https-streaming-sse+frases",
+    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", voiceFlow: "audio-cru+envia-sozinho+erro-por-etapa", sttTest: true, sttModel: "whisper-tiny-q5-local", sttLocalReady: sttReady(), fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", mediaIntentDirect: "video+imagem-sem-modelo", attachmentsLimits: "3-anexos-foto20mb-doc10mb", officialProject: true, officialPrompt: "igor-2026-12-29", fastFirstToken: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true, followFast: true,
+    voiceEngine:{asr:"whisper-tiny-q5-local-ptbr",tts:"edge-neural-ptbr-96kbps",transport:"https-streaming-sse+frases",
      vad:"adaptativo-eco-ruido",bargeIn:"voz-acima-do-eco-ou-toque",states:["idle","listening","processing","speaking","interrupted","reconnecting","error"],
      plansBackend:true,metrics:voiceSummary(),realtimeWebrtc:"depende-servico-pago"}
   });
@@ -939,13 +939,13 @@ app.post("/api/transcribe", voiceLimiter, async (req, res) => {
   if (match[2].length < 4000) return res.status(400).json({ error: "Áudio muito curto. Toque e fale uma frase inteira." });
   const format = match[1].includes("mp4") || match[1].includes("m4a") ? "m4a" : match[1].includes("ogg") ? "ogg" : match[1].includes("wav") ? "wav" : "webm";
   const cleanText = t => String(t || "").replace(/<\|speaker:\d+\|>/g, " ").replace(/\[(laughter|risos|silence|silêncio)\]/gi, " ").replace(/\s+/g, " ").trim();
-  // Fish grátis primeiro, com corpo mínimo do endpoint oficial. prompt/
+  // Local primeiro (whisper.cpp, sem saldo); Fish/OpenRouter só reserva. prompt/
   // temperature fora do contrato podem fazer o provedor recusar a transcrição.
   const attempts = [
     async () => {
       const text = fixHeardText(cleanText(await transcribeLocal(Buffer.from(match[2], "base64"), format, 12000)));
       if (!text) throw new Error("stt local vazio");
-      return { text, model: "whisper-tiny-local" };
+      return { text, model: "whisper-tiny-q5-local" };
     },
     async () => {
       const r = await openRouterAudio("/audio/transcriptions", {
@@ -995,7 +995,7 @@ app.get("/api/transcribe/test", voiceLimiter, async (_req, res) => {
     const audio = await synthesizeTts(expected, "francisca");
     const text = fixHeardText(await transcribeLocal(audio.buf, "mp3"));
     if (!text) return res.status(503).json({ ok: false, expected, error: "Transcrição local vazia", ms: Date.now() - started });
-    return res.json({ ok: true, expected, text, model: "whisper-tiny-local", ms: Date.now() - started });
+    return res.json({ ok: true, expected, text, model: "whisper-tiny-q5-local", ms: Date.now() - started });
   } catch (e) {
     return res.status(503).json({ ok: false, expected, error: String(e?.message || e).slice(0, 180), ms: Date.now() - started });
   }

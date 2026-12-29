@@ -16,8 +16,7 @@
     "express-rate-limit": "^7.5.0",
     "mpg123-decoder": "^1.0.3",
     "msedge-tts": "^2.1.1",
-    "openai": "^4.77.0",
-    "sherpa-onnx-node": "^2.0.4"
+    "openai": "^4.77.0"
   },
   "engines": {
     "node": ">=20"

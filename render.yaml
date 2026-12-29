@@ -3,7 +3,7 @@ services:
     name: ia-academy-ai-core
     runtime: node
     plan: free
-    buildCommand: npm install
+    buildCommand: npm install && (bash scripts/build-whisper.sh || echo "STT local nao compilou; site sobe e usa reserva na nuvem")
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
