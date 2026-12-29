@@ -10,9 +10,10 @@ cd "$(dirname "$0")/.."
 VERSION="v1.9.6"
 OUT="vendor/whisper"
 mkdir -p "$OUT"
-if [ -x "$OUT/whisper-cli" ] && [ -s "$OUT/ggml-tiny-q5_1.bin" ]; then
+if [ -x "$OUT/whisper-cli" ] && [ -s "$OUT/ggml-tiny-q5_1.bin" ] && [ -f "$OUT/.avx2-v2" ]; then
   echo "whisper ja compilado"; exit 0
 fi
+rm -f "$OUT/whisper-cli"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 echo "baixando whisper.cpp $VERSION"
@@ -40,5 +41,6 @@ curl -fsSL --retry 3 -o "$OUT/ggml-tiny-q5_1.bin.tmp" \
 SIZE=$(stat -c%s "$OUT/ggml-tiny-q5_1.bin.tmp")
 if [ "$SIZE" -lt 30000000 ]; then echo "modelo incompleto: $SIZE"; rm -f "$OUT/ggml-tiny-q5_1.bin.tmp"; exit 1; fi
 mv "$OUT/ggml-tiny-q5_1.bin.tmp" "$OUT/ggml-tiny-q5_1.bin"
+touch "$OUT/.avx2-v2"
 ls -la "$OUT"
 echo "whisper pronto"
