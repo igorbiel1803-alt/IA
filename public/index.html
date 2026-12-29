@@ -695,7 +695,7 @@ function videoIntent(text){
  const n=normIntent(text);
  if(!/\bvideo\b/.test(n)||/^(como|o que|qual|por que|roteiro|prompt|nao)\b/.test(n))return null;
  if(!/\b(gere|gera|gerar|crie|cria|criar|faca|faz|fazer|monte|monta|montar|produza|produzir|quero|preciso|precisa|manda|mostra)\b/.test(n))return null;
- return {subject:mediaSubject(text,'v[ií]deo')};
+ return {subject:mediaSubject(text,'v[ií]deo'),animated:/\bvideo\s+animad[oa]\b/.test(n)};
 }
 /* Pedido de imagem digitado gera direto, sem cair no modelo (que travava
    em "Preparando resposta..."), igual ao vídeo. Pergunta continua no chat. */
@@ -714,12 +714,12 @@ form.onsubmit=async e=>{
  if(pendingAction){if(!rawText){voiceFallback('Descreva primeiro, depois toque em enviar.');return;}input.value='';input.style.height='auto';runPendingAction(rawText);return;}
  const videoAsk=!attachments.length?videoIntent(rawText):null;
  const imageAsk=!attachments.length&&!videoAsk?imageIntent(rawText):null;
- const mediaAsk=(pendingEditIdx!=null||pendingRegenIdx!=null)?null:(videoAsk?{action:'video',subject:videoAsk.subject}:imageAsk?{action:'image',subject:imageAsk.subject}:null);
+ const mediaAsk=(pendingEditIdx!=null||pendingRegenIdx!=null)?null:(videoAsk?{action:videoAsk.animated?'video-animated':'video',subject:videoAsk.subject}:imageAsk?{action:'image',subject:imageAsk.subject}:null);
  if(mediaAsk){input.value='';input.style.height='auto';welcome.classList.add('hidden');cards.classList.add('hidden');pendingAction=mediaAsk.action;
   if(mediaAsk.subject){runPendingAction(mediaAsk.subject);}
   else{add('user',rawText);history.push({role:'user',content:rawText});persistMessage('user',rawText).catch(()=>{});
-   const ask=mediaAsk.action==='video'?'Claro! Qual vídeo você quer? Me descreve a cena, por exemplo: um cachorro correndo na praia.':'Claro! Qual imagem você quer? Me descreve, por exemplo: um cachorro correndo na praia.';add('assistant',ask);history.push({role:'assistant',content:ask});persistMessage('assistant',ask).catch(()=>{});
-   input.placeholder=mediaAsk.action==='video'?'Descreva o vídeo que você quer…':'Descreva a imagem que você quer criar…';input.focus();chat.scrollTop=chat.scrollHeight;}
+   const ask=mediaAsk.action.startsWith('video')?'Claro! Qual vídeo você quer? Me descreve a cena, por exemplo: um cachorro correndo na praia.':'Claro! Qual imagem você quer? Me descreve, por exemplo: um cachorro correndo na praia.';add('assistant',ask);history.push({role:'assistant',content:ask});persistMessage('assistant',ask).catch(()=>{});
+   input.placeholder=mediaAsk.action.startsWith('video')?'Descreva o vídeo que você quer…':'Descreva a imagem que você quer criar…';input.focus();chat.scrollTop=chat.scrollHeight;}
   return;}
  let reuseUser=false;
  if(pendingRegenIdx!=null){const ai=pendingRegenIdx;pendingRegenIdx=null;if(history[ai]?.role==='assistant'&&history[ai-1]?.role==='user'){history=history.slice(0,ai);document.querySelectorAll('.msg').forEach(el=>{if(Number(el.dataset.histIdx)>=ai)el.remove();});reuseUser=true;}}
@@ -1352,6 +1352,8 @@ function runPendingAction(text){
   img.onerror=()=>{clearTimeout(timer);retryOrFail();};
   img.src=url;};
   tryLoad();
+ }else if(action==='video-animated'){
+  makeAnimatedVideo(text);
  }else{
   makeVideo(text);
  }
@@ -1422,18 +1424,22 @@ function showVideoLimit(msg){
    personagem se mexendo). A chave fica só no servidor. Se ainda não foi
    ligada, avisa sem descontar e oferece o animado só se a pessoa quiser. */
 async function makeVideo(text){
+ /* Sessão pode ainda estar restaurando ao abrir a página: confere de
+    verdade antes de dizer que não está logado. Vídeo real é o padrão;
+    animado (fotos) só quando a pessoa pede "vídeo animado". */
+ if(!authSession&&authClient){try{const {data}=await authClient.auth.getSession();authSession=data.session;renderAuth();}catch(e){}}
  if(!authSession){
-  const box=add('assistant','Para gerar vídeo de verdade, entre na sua conta. No plano grátis são 3 vídeos; nos pagos, sem esse limite.');
-  const b=document.createElement('button');b.className='voice-test';b.textContent='Fazer vídeo animado mesmo assim';b.style.marginTop='10px';
-  b.onclick=()=>{box.remove();makeAnimatedVideo(text);};
-  box.appendChild(document.createElement('br'));box.appendChild(b);return;
+  const box=add('assistant','Para gerar vídeo de verdade, entre na sua conta. No plano grátis são 3 vídeos reais; nos pagos, sem esse limite. Não fiz vídeo animado.');
+  authGate.classList.remove('hidden');
+  history.push({role:'assistant',content:box.textContent});persistMessage('assistant',box.textContent).catch(()=>{});
+  chat.scrollTop=chat.scrollHeight;return;
  }
  const box=add('assistant','Gerando seu vídeo de verdade, com o personagem se mexendo… pode levar alguns minutos.');
  const setStatus=t=>{const b=box.querySelector('.msg-body');if(b)b.textContent=t;else box.textContent=t;};
  const offerAnimated=msg=>{
-  box.className='msg error';setStatus(msg);
-  const b=document.createElement('button');b.className='voice-test';b.textContent='Fazer vídeo animado mesmo assim';b.style.marginTop='10px';
-  b.onclick=()=>{box.remove();makeAnimatedVideo(text);};
+  box.className='msg error';setStatus(msg+' Não fiz vídeo animado.');
+  const b=document.createElement('button');b.className='voice-test';b.textContent='Tentar vídeo de verdade de novo';b.style.marginTop='10px';
+  b.onclick=()=>{box.remove();makeVideo(text);};
   box.appendChild(document.createElement('br'));box.appendChild(b);
   history.push({role:'assistant',content:msg});persistMessage('assistant',msg).catch(()=>{});};
  let claim=null;
@@ -1442,15 +1448,17 @@ async function makeVideo(text){
    body:JSON.stringify({prompt:text,deviceUsed:videoDeviceUsed()})});
   const d=await r.json().catch(()=>({}));
   if(r.status===429){box.remove();showVideoLimit(d.error);return;}
-  if(!r.ok)return offerAnimated(d.error||'Não consegui gerar o vídeo de verdade agora. Nada foi descontado do seu limite.');
+  if(!r.ok)return offerAnimated((d.error||'Não consegui gerar o vídeo de verdade agora.')+(d.detail?' Detalhe do provedor: '+d.detail:''));
   claim=d;if(!d.unlimited)videoDeviceSet(d.used);
   if(d.message)setStatus(d.message+' Gerando seu vídeo de verdade, com o personagem se mexendo…');
-  const started=Date.now();
+  const started=Date.now();let statusErrors=0;
   while(Date.now()-started<6*60*1000){
    await new Promise(res=>setTimeout(res,3000));
    const sr=await fetch('/api/video/status?videoId='+encodeURIComponent(d.videoId),{headers:await authHeaders()});
    const sd=await sr.json().catch(()=>({}));
-   if(!sr.ok)continue;
+   if(!sr.ok){statusErrors++;if(statusErrors>=5)return offerAnimated(sd.error||'Não consegui consultar o vídeo de verdade no provedor.');continue;}
+   statusErrors=0;
+   if(sd.status==='completed'&&!sd.url)return offerAnimated('O provedor terminou o vídeo, mas não devolveu o arquivo. Nada foi descontado do seu limite.');
    if(sd.status==='completed'&&sd.url){
     setStatus('Seu vídeo de verdade está pronto: vertical 9:16, 720P, personagem se mexendo. '+
      (claim.unlimited?'Plano pago: vídeos sem o limite de 3 do grátis.':'Vídeo '+claim.used+' de 3 do plano grátis. Restam '+claim.remaining+'.'));
@@ -1471,7 +1479,7 @@ async function makeVideo(text){
   }
   return offerAnimated('O vídeo de verdade demorou demais e eu parei de esperar. Se ele terminar no provedor, peça de novo mais tarde.');
  }catch(e){
-  return offerAnimated('Não consegui falar com o servidor de vídeo agora. Tente de novo em alguns minutos.');
+  return offerAnimated('Não consegui falar com o servidor de vídeo agora: '+(e.message||e)+'.');
  }
 }
 async function makeAnimatedVideo(text){
@@ -1480,9 +1488,7 @@ async function makeAnimatedVideo(text){
  const setStatus=t=>{const b=box.querySelector('.msg-body');if(b)b.textContent=t;else box.textContent=t;};
  const fail=msg=>{box.className='msg error';setStatus(msg);
   history.push({role:'assistant',content:msg});persistMessage('assistant',msg).catch(()=>{});};
- const claim=await claimVideo();
- if(!claim.ok){box.remove();showVideoLimit(claim.error);return;}
- if(claim.message)setStatus(claim.message+' Montando o roteiro e gerando as 4 cenas do vídeo…');
+ const claim=null; /* animado explícito não consome os 3 vídeos reais */
  if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){
   await refundVideo(claim);
   return fail('Este aparelho/navegador não grava vídeo aqui. Sua ideia ficou salva: "'+text+'". Peça "monta o roteiro" que eu preparo o roteiro e o prompt.');}
@@ -1619,7 +1625,7 @@ async function makeAnimatedVideo(text){
   if(!blob.size)throw new Error('vazio');
   const vurl=URL.createObjectURL(blob);
   const roteiro=scenes.map((sc,i)=>'Cena '+(i+1)+' ('+sc.title+'): '+sc.narration).join('\n');
-  setStatus('Seu vídeo está pronto: vertical 9:16, 4 cenas, '+Math.round(total)+' segundos, com movimento de câmera, transições, legendas'+(hasNarration?' e narração na voz escolhida':' (a narração não saiu agora, foi com legendas)')+'.'+(firstImg?'':' O serviço grátis de imagem não respondeu, então fiz com fundo animado.')+'. Este é o animado; o de verdade é o botão Criar vídeo com a conta ligada. '+(claim.unlimited?'Plano pago: vídeos sem o limite de 3 do grátis.':'Vídeo '+claim.used+' de 3 do plano grátis. Restam '+claim.remaining+'.'));
+  setStatus('Seu vídeo está pronto: vertical 9:16, 4 cenas, '+Math.round(total)+' segundos, com movimento de câmera, transições, legendas'+(hasNarration?' e narração na voz escolhida':' (a narração não saiu agora, foi com legendas)')+'.'+(firstImg?'':' O serviço grátis de imagem não respondeu, então fiz com fundo animado.')+'. Este é o animado (fotos), pedido assim; o de verdade é o botão Criar vídeo com a conta ligada.');
   const v=document.createElement('video');v.className='gen';v.src=vurl;v.controls=true;v.playsInline=true;v.loop=true;
   box.appendChild(v);
   const a=document.createElement('a');a.href=vurl;a.download='ia-academy-video.'+(type==='video/mp4'?'mp4':'webm');a.textContent='Baixar vídeo';
@@ -1628,7 +1634,7 @@ async function makeAnimatedVideo(text){
   const ra=document.createElement('a');ra.href=rurl;ra.download='ia-academy-roteiro.txt';ra.textContent='Baixar roteiro';
   box.appendChild(document.createTextNode('  ·  '));box.appendChild(ra);
   const pre=document.createElement('pre');pre.textContent=roteiro;box.appendChild(pre);
-  const msg='Vídeo com narração criado: '+text+'\n'+roteiro;
+  const msg='Vídeo animado criado: [vídeo animado] '+text+'\n'+roteiro;
   history.push({role:'assistant',content:msg});persistMessage('assistant',msg).catch(()=>{});
   chat.scrollTop=chat.scrollHeight;
  }catch(e){

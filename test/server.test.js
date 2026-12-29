@@ -359,7 +359,7 @@ test("menu +: câmera/fotos/arquivos, criar imagem/vídeo honesto, plugins e pen
     assert.ok(html.includes(label), label);
   assert.match(html, /capture="environment"/);
   assert.match(html, /image\.pollinations\.ai\/prompt\//);
-  assert.match(html, /makeAnimatedVideo/); assert.match(html, /MediaRecorder/); assert.match(html, /makeVideo/); assert.match(html, /personagem se mexendo/); assert.match(html, /\/api\/video\/generate/); assert.match(html, /Fazer vídeo animado mesmo assim/); assert.match(html, /vertical 9:16, 4 cenas/); assert.match(html, /Baixar vídeo/); assert.match(html, /Baixar roteiro/); assert.match(html, /videoScript/); assert.match(html, /createMediaStreamDestination/); assert.match(html, /narração na voz escolhida/);
+  assert.match(html, /makeAnimatedVideo/); assert.match(html, /MediaRecorder/); assert.match(html, /makeVideo/); assert.match(html, /personagem se mexendo/); assert.match(html, /\/api\/video\/generate/); assert.doesNotMatch(html, /Fazer vídeo animado mesmo assim/); assert.match(html, /video-animated/); assert.match(html, /Tentar vídeo de verdade de novo/); assert.match(html, /Não fiz vídeo animado/); assert.match(html, /vertical 9:16, 4 cenas/); assert.match(html, /Baixar vídeo/); assert.match(html, /Baixar roteiro/); assert.match(html, /videoScript/); assert.match(html, /createMediaStreamDestination/); assert.match(html, /narração na voz escolhida/);
   assert.match(html, /Pensar mais ligado/); assert.ok(html.includes("'profundo'"));
   const agent = await readFile(new URL("../server/agent.js", import.meta.url), "utf8");
   assert.match(agent, /image_url/); assert.match(agent, /nemotron-3\.5-super-vl:free/);

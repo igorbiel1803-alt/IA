@@ -343,7 +343,7 @@ async function videoQuotaState(auth, deviceUsed = 0) {
   try {
     const rows = await supabaseUserRequest(auth,
       "messages?select=id&role=eq.assistant&content=like." +
-      encodeURIComponent("Vídeo com narração criado:%") + "&limit=10");
+      encodeURIComponent("%[vídeo IA real]%") + "&limit=10");
     historyUsed = Array.isArray(rows) ? rows.length : 0;
   } catch { /* histórico fora do ar: memória + aparelho seguram o limite */ }
   const used = Math.max(historyUsed, videoUsedMemory.get(auth.user.id) || 0,
@@ -418,8 +418,8 @@ app.post("/api/video/generate", async (req, res) => {
     const { status, data } = await agnesRequest("/v1/videos", { method: "POST", body: JSON.stringify({
       model: AGNES_VIDEO_MODEL, mode: "text", size: "720P", aspect_ratio: "9:16", seconds: "5", n: 1,
       prompt: prompt + ". Vertical 9:16 cinematic video, the subject really moves naturally with realistic motion, smooth camera movement, detailed, no subtitles, no watermark." }) });
-    const videoId = data.video_id || data.id || data.task_id;
-    if (status >= 400 || !videoId) throw new Error(data?.error?.message || data?.error || ("HTTP " + status));
+    const videoId = data.video_id; // docs: video_id e o id de consulta; id/task_id nao servem
+    if (status >= 400 || !videoId) { const err = new Error(String(data?.error?.message || data?.error || data?.message || ("HTTP " + status)).slice(0, 240)); err.providerStatus = status; throw err; }
     realVideoTasks.set(String(videoId), { userId: auth.user.id, unlimited: claim.body.unlimited, refunded: false });
     res.json({ ok: true, videoId: String(videoId), status: data.status || "pending",
       provider: "agnes-video-2.5-flash", realVideo: true, ...claim.body });
@@ -429,7 +429,8 @@ app.post("/api/video/generate", async (req, res) => {
       if (cur > 0) videoUsedMemory.set(auth.user.id, cur - 1);
     }
     res.status(502).json({ code: "VIDEO_PROVIDER_FAILED", refunded: true,
-      error: "O provedor de vídeo de verdade não aceitou agora e nada foi descontado do seu limite. Tente de novo em alguns minutos." });
+      providerStatus: e.providerStatus || null, detail: String(e.message || "").slice(0, 240),
+      error: "O provedor de vídeo de verdade não aceitou agora e nada foi descontado do seu limite." });
   }
 });
 app.get("/api/video/status", async (req, res) => {
@@ -444,9 +445,9 @@ app.get("/api/video/status", async (req, res) => {
   try {
     const { status, data } = await agnesRequest("/agnesapi?video_id=" + encodeURIComponent(videoId) +
       "&model_name=" + encodeURIComponent(AGNES_VIDEO_MODEL));
-    if (status >= 400) throw new Error("HTTP " + status);
+    if (status >= 400) { const err = new Error(String(data?.error?.message || data?.error || data?.message || ("HTTP " + status)).slice(0, 240)); err.providerStatus = status; throw err; }
     const st = String(data.status || "pending").toLowerCase();
-    const url = data.url || data.video_url || data.output?.url || null;
+    const url = data.url || data.metadata?.url || data.video_url || data.output?.url || null;
     let refunded = false;
     if ((st === "failed" || st === "error") && task && !task.unlimited && !task.refunded) {
       task.refunded = true; refunded = true;
@@ -455,8 +456,10 @@ app.get("/api/video/status", async (req, res) => {
     }
     res.json({ ok: true, videoId, status: st, progress: Number(data.progress) || null,
       url: st === "completed" ? url : null, refunded, realVideo: true });
-  } catch {
-    res.status(502).json({ code: "VIDEO_PROVIDER_FAILED", error: "Não consegui consultar o vídeo agora. Tente de novo." });
+  } catch (e) {
+    res.status(502).json({ code: "VIDEO_PROVIDER_FAILED", providerStatus: e.providerStatus || null,
+      detail: String(e.message || "").slice(0, 240),
+      error: "Não consegui consultar o vídeo de verdade agora: " + String(e.message || "").slice(0, 240) });
   }
 });
 
@@ -757,7 +760,7 @@ app.get("/api/health", (_req, res) => {
     adminConfigured: Boolean((process.env.ADMIN_EMAILS || "").trim()),
     serviceRoleConfigured: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
     naturalVoice: true,
-    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", voiceFlow: "audio-cru+envia-sozinho+erro-por-etapa", sttTest: true, sttModel: "whisper-tiny-q5-local", sttLocalReady: sttReady(), fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), knowledge: expandedStats(), knowledgeNoQuota: true, voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-4cenas-narracao-legendas-roteiro", realVideoConfigured: realVideoConfigured(), realVideoProvider: "agnes-video-2.5-flash-720p-9:16", realVideoTrial: "0-usd-segundo-promocao-limitada", freeVideoLimit: 3, paidVideoUnlimited: true, mediaIntentDirect: "video+imagem-sem-modelo", attachmentsLimits: "3-anexos-foto20mb-doc10mb", officialProject: true, officialPrompt: "igor-2026-12-29", fastFirstToken: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true, followFast: true,
+    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", voiceFlow: "audio-cru+envia-sozinho+erro-por-etapa", sttTest: true, sttModel: "whisper-tiny-q5-local", sttLocalReady: sttReady(), fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), knowledge: expandedStats(), knowledgeNoQuota: true, voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-4cenas-narracao-legendas-roteiro", realVideoConfigured: realVideoConfigured(), videoRealDefault: true, videoAnimatedOnlyExplicit: true, realVideoProvider: "agnes-video-2.5-flash-720p-9:16", realVideoTrial: "0-usd-segundo-promocao-limitada", freeVideoLimit: 3, paidVideoUnlimited: true, mediaIntentDirect: "video+imagem-sem-modelo", attachmentsLimits: "3-anexos-foto20mb-doc10mb", officialProject: true, officialPrompt: "igor-2026-12-29", fastFirstToken: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true, followFast: true,
     voiceEngine:{asr:"whisper-tiny-q5-local-ptbr",tts:"edge-neural-ptbr-96kbps",transport:"https-streaming-sse+frases",
      vad:"adaptativo-eco-ruido",bargeIn:"voz-acima-do-eco-ou-toque",states:["idle","listening","processing","speaking","interrupted","reconnecting","error"],
      plansBackend:true,metrics:voiceSummary(),realtimeWebrtc:"depende-servico-pago"}
