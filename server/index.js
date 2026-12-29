@@ -73,10 +73,10 @@ const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY ||
   process.env.SUPABASE_ANON_KEY || "sb_publishable__uSvyBrndpjQ5C_1dvQKgw_Q-aG5ZX_";
 
 export const PLAN_CATALOG = [
-  { id: "free", display_name: "Gratuito", price_brl_cents: 0, daily_message_limit: 500, model_id: "nemotron-lightning-free", active: true },
-  { id: "plus", display_name: "Academy Plus", price_brl_cents: 2990, daily_message_limit: 2000, model_id: "gemma-4-26b", active: true },
-  { id: "pro", display_name: "Academy Pro", price_brl_cents: 5990, daily_message_limit: 5000, model_id: "gemma-4-31b", active: true },
-  { id: "ultra", display_name: "Academy Ultra", price_brl_cents: 9990, daily_message_limit: 10000, model_id: "glm-5-3-ultra", active: true }
+  { id: "free", display_name: "Gratuito", price_brl_cents: 0, daily_message_limit: 500, video_limit: 3, model_id: "nemotron-lightning-free", active: true },
+  { id: "plus", display_name: "Academy Plus", price_brl_cents: 2990, daily_message_limit: 2000, video_limit: null, model_id: "gemma-4-26b", active: true },
+  { id: "pro", display_name: "Academy Pro", price_brl_cents: 5990, daily_message_limit: 5000, video_limit: null, model_id: "gemma-4-31b", active: true },
+  { id: "ultra", display_name: "Academy Ultra", price_brl_cents: 9990, daily_message_limit: 10000, video_limit: null, model_id: "glm-5-3-ultra", active: true }
 ];
 const PLAN_RANK = { free: 0, plus: 1, pro: 2, ultra: 3 };
 // Somente modelos desta lista podem ser pedidos pelo navegador; o plano é conferido no servidor.
@@ -100,8 +100,8 @@ function isAdmin(auth) {
   return Boolean(auth?.user?.email && emails.includes(auth.user.email.toLowerCase()));
 }
 const planCache=new Map();
-async function loadPlanId(auth) {
-  const ck=auth?.user?.id; const hit=ck&&planCache.get(ck);
+async function loadPlanId(auth, fresh=false) {
+  const ck=auth?.user?.id; if(fresh&&ck)planCache.delete(ck); const hit=ck&&planCache.get(ck);
   if(hit&&hit.exp>Date.now())return hit.plan;
   try {
     const rows = await supabaseUserRequest(auth, "profiles?select=plan_id&limit=1");
@@ -326,6 +326,61 @@ app.get("/api/me", async (req, res) => {
   const auth = await authenticateRequest(req);
   if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
   res.json({ email: auth.user.email || null, plan: await loadPlanId(auth), admin: isAdmin(auth) });
+});
+
+// Vídeo no plano grátis: só 3 por conta. Pagos (Plus/Pro/Ultra) sem esse
+// limite. Contagem da conta = vídeos já criados no histórico (messages,
+// RLS do próprio usuário) + reserva em memória desta sessão do servidor;
+// o aparelho também guarda o contador e manda deviceUsed para o servidor
+// nunca voltar atrás depois de reiniciar. Sem login, vale o aparelho.
+const FREE_VIDEO_LIMIT = 3;
+const videoUsedMemory = new Map(); // userId -> usados (reserva até persistir)
+const videoClaimLock = new Set();
+async function videoQuotaState(auth, deviceUsed = 0) {
+  const plan = (await loadPlanId(auth, true)) || "free"; // plano recem-liberado vale ja
+  const unlimited = isAdmin(auth) || (PLAN_RANK[plan] ?? 0) > 0;
+  let historyUsed = 0;
+  try {
+    const rows = await supabaseUserRequest(auth,
+      "messages?select=id&role=eq.assistant&content=like." +
+      encodeURIComponent("Vídeo com narração criado:%") + "&limit=10");
+    historyUsed = Array.isArray(rows) ? rows.length : 0;
+  } catch { /* histórico fora do ar: memória + aparelho seguram o limite */ }
+  const used = Math.max(historyUsed, videoUsedMemory.get(auth.user.id) || 0,
+    Math.min(FREE_VIDEO_LIMIT, Math.max(0, Number(deviceUsed) || 0)));
+  return { plan, unlimited, used, limit: unlimited ? null : FREE_VIDEO_LIMIT,
+    remaining: unlimited ? null : Math.max(0, FREE_VIDEO_LIMIT - used) };
+}
+app.get("/api/video/quota", async (req, res) => {
+  const auth = await authenticateRequest(req);
+  if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
+  res.json(await videoQuotaState(auth, req.query.deviceUsed));
+});
+app.post("/api/video/claim", async (req, res) => {
+  const auth = await authenticateRequest(req);
+  if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
+  if (videoClaimLock.has(auth.user.id))
+    return res.status(409).json({ error: "Já estou criando um vídeo para você. Aguarde ele terminar." });
+  videoClaimLock.add(auth.user.id);
+  try {
+    const state = await videoQuotaState(auth, req.body?.deviceUsed);
+    if (!state.unlimited && state.used >= FREE_VIDEO_LIMIT)
+      return res.status(429).json({ ...state, code: "VIDEO_LIMIT_REACHED",
+        error: "Você já usou os 3 vídeos do plano grátis. Nos planos pagos (Plus R$ 29,90, Pro R$ 59,90 e Ultra R$ 99,90) vídeo não tem esse limite. Toque em Ver planos para assinar." });
+    const used = state.unlimited ? state.used : state.used + 1;
+    if (!state.unlimited) videoUsedMemory.set(auth.user.id, used);
+    res.json({ ...state, used, remaining: state.unlimited ? null : FREE_VIDEO_LIMIT - used,
+      message: state.unlimited ? "Plano pago: vídeos sem o limite de 3 do grátis."
+        : `Vídeo ${used} de ${FREE_VIDEO_LIMIT} do plano grátis. Restam ${FREE_VIDEO_LIMIT - used}.` });
+  } finally { videoClaimLock.delete(auth.user.id); }
+});
+app.post("/api/video/refund", async (req, res) => {
+  // Geração falhou no aparelho: devolve 1 do contador para não punir o grátis.
+  const auth = await authenticateRequest(req);
+  if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
+  const cur = videoUsedMemory.get(auth.user.id) || 0;
+  if (cur > 0) videoUsedMemory.set(auth.user.id, cur - 1);
+  res.json({ ok: true, used: Math.max(0, cur - 1) });
 });
 
 // Painel administrativo: somente e-mails em ADMIN_EMAILS (variável do servidor).
@@ -625,7 +680,7 @@ app.get("/api/health", (_req, res) => {
     adminConfigured: Boolean((process.env.ADMIN_EMAILS || "").trim()),
     serviceRoleConfigured: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
     naturalVoice: true,
-    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", voiceFlow: "audio-cru+envia-sozinho+erro-por-etapa", sttTest: true, sttModel: "whisper-tiny-q5-local", sttLocalReady: sttReady(), fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), knowledge: expandedStats(), knowledgeNoQuota: true, voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-4cenas-narracao-legendas-roteiro", mediaIntentDirect: "video+imagem-sem-modelo", attachmentsLimits: "3-anexos-foto20mb-doc10mb", officialProject: true, officialPrompt: "igor-2026-12-29", fastFirstToken: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true, followFast: true,
+    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", voiceFlow: "audio-cru+envia-sozinho+erro-por-etapa", sttTest: true, sttModel: "whisper-tiny-q5-local", sttLocalReady: sttReady(), fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), knowledge: expandedStats(), knowledgeNoQuota: true, voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-4cenas-narracao-legendas-roteiro", freeVideoLimit: 3, paidVideoUnlimited: true, mediaIntentDirect: "video+imagem-sem-modelo", attachmentsLimits: "3-anexos-foto20mb-doc10mb", officialProject: true, officialPrompt: "igor-2026-12-29", fastFirstToken: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true, followFast: true,
     voiceEngine:{asr:"whisper-tiny-q5-local-ptbr",tts:"edge-neural-ptbr-96kbps",transport:"https-streaming-sse+frases",
      vad:"adaptativo-eco-ruido",bargeIn:"voz-acima-do-eco-ou-toque",states:["idle","listening","processing","speaking","interrupted","reconnecting","error"],
      plansBackend:true,metrics:voiceSummary(),realtimeWebrtc:"depende-servico-pago"}

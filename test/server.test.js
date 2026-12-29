@@ -1123,3 +1123,58 @@ test("conhecimento expandido sem modelo: conversa, traducao, conta e calendario"
   for (let a = 1; a <= 200; a++) { assert.ok(ask(`${a} km em metros`)); n++; }
   assert.equal(n, 2700);
 });
+
+test("video: gratis so 3 por conta, pagos sem esse limite, contador e aviso planos", async () => {
+  const http = await import("node:http");
+  let plan = "free"; let historyVideos = 0;
+  const mock = http.createServer((req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    if (req.url.startsWith("/auth/v1/user"))
+      return res.end(JSON.stringify({ id: "user-video-1", email: "teste@exemplo.com" }));
+    if (req.url.startsWith("/rest/v1/profiles"))
+      return res.end(JSON.stringify([{ plan_id: plan }]));
+    if (req.url.startsWith("/rest/v1/messages"))
+      return res.end(JSON.stringify(Array.from({ length: historyVideos }, (_, i) => ({ id: String(i) }))));
+    if (req.url.startsWith("/rest/v1/plan_catalog")) return res.end("[]");
+    res.statusCode = 404; res.end("{}");
+  });
+  await new Promise(r => mock.listen(0, "127.0.0.1", r));
+  const { proc, base } = await startServer({
+    SUPABASE_URL: `http://127.0.0.1:${mock.address().port}` });
+  const claim = deviceUsed => fetch(base + "/api/video/claim", { method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer token-teste" },
+    body: JSON.stringify({ deviceUsed }) });
+  try {
+    const h = await (await fetch(base + "/api/health")).json();
+    assert.equal(h.freeVideoLimit, 3); assert.equal(h.paidVideoUnlimited, true);
+    const plans = await (await fetch(base + "/api/plans")).json();
+    assert.deepEqual(plans.plans.map(p => p.video_limit), [3, null, null, null]);
+    // sem login: backend exige conta (sem login vale o contador do aparelho)
+    assert.equal((await fetch(base + "/api/video/claim", { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: "{}" })).status, 401);
+    for (let i = 1; i <= 3; i++) {
+      const r = await claim(i - 1); const d = await r.json();
+      assert.equal(r.status, 200); assert.equal(d.used, i);
+      assert.equal(d.remaining, 3 - i); assert.match(d.message, new RegExp(`Vídeo ${i} de 3`));
+    }
+    const blocked = await claim(3); const bd = await blocked.json();
+    assert.equal(blocked.status, 429); assert.equal(bd.code, "VIDEO_LIMIT_REACHED");
+    assert.match(bd.error, /3 vídeos do plano grátis/); assert.match(bd.error, /Ver planos/);
+    // historico da conta tambem conta (sobrevive a reinicio do servidor)
+    historyVideos = 3;
+    const q = await (await fetch(base + "/api/video/quota?deviceUsed=0",
+      { headers: { Authorization: "Bearer token-teste" } })).json();
+    assert.equal(q.used, 3); assert.equal(q.remaining, 0);
+    // plano pago: sem o limite de 3
+    plan = "plus";
+    const paid = await claim(3); const pd = await paid.json();
+    assert.equal(paid.status, 200); assert.equal(pd.unlimited, true);
+    assert.equal(pd.limit, null); assert.match(pd.message, /sem o limite de 3/);
+    const html = await (await fetch(base + "/")).text();
+    assert.match(html, /3 vídeos com narração/);
+    assert.match(html, /Vídeos sem o limite de 3 do grátis/);
+    assert.match(html, /claimVideo\(\)/); assert.match(html, /showVideoLimit/);
+    assert.match(html, /academy-video-used-/); // contador do aparelho sem login
+    assert.doesNotMatch(html, /SpeechRecognition|speechSynthesis/);
+  } finally { proc.kill(); mock.close(); }
+});
