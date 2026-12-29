@@ -470,7 +470,7 @@ test("chamada tela cheia esfera, toque falar, camera/mudo/X, interrupcao barge-i
       assert.ok(html.includes(trecho), trecho);
     assert.doesNotMatch(html, /voice-btn end/);
     const index = await (await import("node:fs/promises")).readFile(new URL("../server/index.js", import.meta.url), "utf8");
-    assert.ok(index.includes("Promise.any(attempts.map"), "STT em corrida paralela");
+    assert.ok(index.includes("transcribeLocal"), "STT local primeiro"); assert.ok(index.includes("/api/transcribe/test"), "prova real STT");
     assert.ok(index.includes("quotaPromise"), "voz cota em paralelo");
     // Voz nao sai (2026-12-28): garantia de fala
     for (const trecho of ["voiceTest","Testar voz","unlockVoice","speechChain","A voz foi bloqueada","voiceSelect","callAudio.volume=1"])

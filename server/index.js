@@ -7,6 +7,7 @@ import { rateLimit } from "express-rate-limit";
 import crypto from "node:crypto";
 import { paymentConfig, createMercadoPagoCheckout, verifyMercadoPagoSignature, fetchMercadoPagoEvent, mpRequest } from "./payments.js";
 import { sttPrompt, fixHeardText, lexiconStats } from "./lexicon.js";
+import { transcribeLocal } from "./stt-local.js";
 import { runCoreAgent, streamCoreAgent, runProAgent, streamProAgent, runAstraAgent, streamAstraAgent, aiConfig, FREE_KEY_ENVS, knowledgeReply } from "./agent.js";
 
 const app = express();
@@ -599,7 +600,7 @@ app.get("/api/health", (_req, res) => {
     paymentProvider: "mercado_pago",
     manualPix: true,
     naturalVoice: true,
-    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", voiceFlow: "audio-cru+envia-sozinho+erro-por-etapa", sttTest: true, sttModel: "fish-audio/transcribe-2-pro:free", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, officialPrompt: "igor-2026-12-29", fastFirstToken: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true
+    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", voiceFlow: "audio-cru+envia-sozinho+erro-por-etapa", sttTest: true, sttModel: "whisper-tiny-local", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, officialPrompt: "igor-2026-12-29", fastFirstToken: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true
   });
 });
 
@@ -890,6 +891,11 @@ app.post("/api/transcribe", voiceLimiter, async (req, res) => {
   // temperature fora do contrato podem fazer o provedor recusar a transcrição.
   const attempts = [
     async () => {
+      const text = fixHeardText(cleanText(await transcribeLocal(Buffer.from(match[2], "base64"), format)));
+      if (!text) throw new Error("stt local vazio");
+      return text;
+    },
+    async () => {
       const r = await openRouterAudio("/audio/transcriptions", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: process.env.STT_MODEL || "fish-audio/transcribe-2-pro:free",
@@ -915,7 +921,12 @@ app.post("/api/transcribe", voiceLimiter, async (req, res) => {
       return text;
     }
   ];
-  try { return res.json({ text: await Promise.any(attempts.map(fn => fn())) }); }
+  try {
+    // Local primeiro (rápido e sem saldo); nuvem só se o local falhar.
+    let lastError;
+    for (const fn of attempts) { try { return res.json({ text: await fn() }); } catch (e) { lastError = e; console.error("STT tentativa falhou:", e?.message); } }
+    throw lastError;
+  }
   catch (e) { console.error("STT corrida falhou:", e?.errors?.map(x => x.message).join(" | ") || e?.message); }
   return res.status(503).json({ error: "Não consegui transcrever agora. Tente de novo." });
 });
@@ -927,29 +938,9 @@ app.get("/api/transcribe/test", voiceLimiter, async (_req, res) => {
   const started = Date.now();
   try {
     const audio = await synthesizeTts(expected, "francisca");
-    const r = await openRouterAudio("/audio/transcriptions", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: process.env.STT_MODEL || "fish-audio/transcribe-2-pro:free",
-        input_audio: { data: audio.buf.toString("base64"), format: "mp3" },
-        language: "pt", response_format: "json" })
-    }, 12000);
-    const data = await r.json().catch(() => ({}));
-    const text = fixHeardText(String(data.text || "").replace(/<\|speaker:\d+\|>/g, " ").replace(/\s+/g, " ").trim());
-    if (r.ok && text) return res.json({ ok: true, expected, text, model: "fish-audio/transcribe-2-pro:free", ms: Date.now() - started });
-    const fishError = String(data?.error?.message || data?.error || "Transcrição vazia").slice(0, 180);
-    const r2 = await openRouterAudio("/chat/completions", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-        messages: [{ role: "user", content: [
-          { type: "text", text: "Transcreva o áudio em português. Responda só com a transcrição." },
-          { type: "input_audio", input_audio: { data: audio.buf.toString("base64"), format: "mp3" } }] }],
-        max_tokens: 160, temperature: 0, reasoning: { exclude: true } })
-    }, 30000);
-    const data2 = await r2.json().catch(() => ({}));
-    const text2 = fixHeardText(String(data2.choices?.[0]?.message?.content || "").replace(/\s+/g, " ").trim());
-    if (!r2.ok || !text2) return res.status(503).json({ ok: false, expected, status: r.status, fishError,
-      omniStatus: r2.status, error: String(data2?.error?.message || data2?.error || "Transcrição vazia").slice(0, 180), ms: Date.now() - started });
-    return res.json({ ok: true, expected, text: text2, model: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", fishError, ms: Date.now() - started });
+    const text = fixHeardText(await transcribeLocal(audio.buf, "mp3"));
+    if (!text) return res.status(503).json({ ok: false, expected, error: "Transcrição local vazia", ms: Date.now() - started });
+    return res.json({ ok: true, expected, text, model: "whisper-tiny-local", ms: Date.now() - started });
   } catch (e) {
     return res.status(503).json({ ok: false, expected, error: String(e?.message || e).slice(0, 180), ms: Date.now() - started });
   }
