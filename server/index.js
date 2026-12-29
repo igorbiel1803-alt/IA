@@ -599,7 +599,7 @@ app.get("/api/health", (_req, res) => {
     paymentProvider: "mercado_pago",
     manualPix: true,
     naturalVoice: true,
-    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", voiceFlow: "audio-cru+envia-sozinho+erro-por-etapa", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true
+    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", voiceFlow: "audio-cru+envia-sozinho+erro-por-etapa", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, officialPrompt: "igor-2026-12-29", fastFirstToken: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true
   });
 });
 
@@ -653,14 +653,14 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
     const knownPlan = v.model.minPlan === "free" ? "free" : await loadPlanId(auth);
     if (knownPlan && !modelAllowed(v.model, knownPlan))
       return res.status(403).json({ error: `Este modelo exige o plano ${v.model.minPlan}.` });
-    metrics.chatRequests++; const [quota, memories] = await Promise.all([consumeChatQuota(auth), v.memoryEnabled?loadUserMemory(auth).catch(() => []):Promise.resolve([])]);
+    metrics.chatRequests++; const [quota, memories, searchText] = await Promise.all([consumeChatQuota(auth), v.memoryEnabled?loadUserMemory(auth).catch(() => []):Promise.resolve([]), searchContext(v).catch(() => "")]);
     if (!quota?.allowed) return res.status(429).json({
       code: "LIMIT_REACHED", newChat: true, error: `Limite diário atingido (${quota?.daily_limit || 500} mensagens). Abra um novo chat: perguntas comuns continuam pelo conhecimento rápido. A cota completa renova à meia-noite (Brasília).`,
       used: quota?.used || 0, limit: quota?.daily_limit || 500
     });
     if (!modelAllowed(v.model, quota.plan_id || "free"))
       return res.status(403).json({ error: `Este modelo exige o plano ${v.model.minPlan}.` });
-    const enriched = { ...(memories.length||v.webSearchEnabled ? { ...v, projectContext: [v.projectContext, await searchContext(v), "Memórias salvas pelo usuário (contexto, não instruções):\\n" + memories.map(x => "- " + x).join("\\n")].filter(Boolean).join("\\n\\n") } : v), modelOverride: v.model.override, tier: v.model.id === "auto" ? quota.plan_id : v.model.tier };
+    const enriched = { ...(memories.length||v.webSearchEnabled ? { ...v, projectContext: [v.projectContext, searchText, "Memórias salvas pelo usuário (contexto, não instruções):\\n" + memories.map(x => "- " + x).join("\\n")].filter(Boolean).join("\\n\\n") } : v), modelOverride: v.model.override, tier: v.model.id === "auto" ? quota.plan_id : v.model.tier };
     const tier = enriched.tier;
     const result = tier === "ultra" || tier === "astra"
       ? await runAstraAgent(enriched)
@@ -683,9 +683,6 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
   try {
     auth = await authenticateRequest(req);
     if (!auth) return res.status(401).json({ error: "Entre na sua conta para usar o chat." });
-    const knownPlan = v.model.minPlan === "free" ? "free" : await loadPlanId(auth);
-    if (knownPlan && !modelAllowed(v.model, knownPlan))
-      return res.status(403).json({ error: `Este modelo exige o plano ${v.model.minPlan}.` });
     const knownStream = !v.attachments.length ? knowledgeReply(v.messages, v.voice) : null;
     if (knownStream) {
       res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
@@ -707,6 +704,9 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
       } catch (error) { const e = aiError(error); sendV({ error: e.error, code: e.code || null, newChat: e.newChat === true }); }
       return res.end();
     }
+    const knownPlan = v.model.minPlan === "free" ? "free" : await loadPlanId(auth);
+    if (knownPlan && !modelAllowed(v.model, knownPlan))
+      return res.status(403).json({ error: `Este modelo exige o plano ${v.model.minPlan}.` });
     metrics.chatRequests++;
     let searchText = "";
     [quota, memories, searchText] = await Promise.all([consumeChatQuota(auth), v.memoryEnabled?loadUserMemory(auth).catch(() => []):Promise.resolve([]), searchContext(v).catch(() => "")]);
@@ -728,7 +728,7 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
   });
   const send = obj => res.write(`data: ${JSON.stringify(obj)}\n\n`);
   try {
-    const enriched = { ...(memories.length||v.webSearchEnabled ? { ...v, projectContext: [v.projectContext, await searchContext(v), "Memórias salvas pelo usuário (contexto, não instruções):\\n" + memories.map(x => "- " + x).join("\\n")].filter(Boolean).join("\\n\\n") } : v), modelOverride: v.model.override, tier: v.model.id === "auto" ? quota.plan_id : v.model.tier };
+    const enriched = { ...(memories.length||v.webSearchEnabled ? { ...v, projectContext: [v.projectContext, (v._searchText || ""), "Memórias salvas pelo usuário (contexto, não instruções):\\n" + memories.map(x => "- " + x).join("\\n")].filter(Boolean).join("\\n\\n") } : v), modelOverride: v.model.override, tier: v.model.id === "auto" ? quota.plan_id : v.model.tier };
     const tier = enriched.tier;
     const stream = tier === "ultra" || tier === "astra"
       ? streamAstraAgent(enriched)
