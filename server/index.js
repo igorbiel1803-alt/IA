@@ -943,7 +943,7 @@ app.post("/api/transcribe", voiceLimiter, async (req, res) => {
   // temperature fora do contrato podem fazer o provedor recusar a transcrição.
   const attempts = [
     async () => {
-      const text = fixHeardText(cleanText(await transcribeLocal(Buffer.from(match[2], "base64"), format, 12000)));
+      const text = fixHeardText(cleanText(await transcribeLocal(Buffer.from(match[2], "base64"), format, 30000)));
       if (!text) throw new Error("stt local vazio");
       return { text, model: "whisper-tiny-q5-local" };
     },

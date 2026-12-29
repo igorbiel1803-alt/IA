@@ -29,7 +29,7 @@ fi
 # GGML_NATIVE=OFF: binario roda em qualquer CPU do Render (sem AVX512 etc).
 # BUILD_SHARED_LIBS=OFF: um binario so, sem .so pra perder no caminho.
 "$CMAKE" -S "$SRC" -B "$WORK/build" -DCMAKE_BUILD_TYPE=Release \
-  -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF \
+  -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON \
   -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON -DWHISPER_BUILD_SERVER=OFF
 "$CMAKE" --build "$WORK/build" -j"$(nproc 2>/dev/null || echo 2)" --target whisper-cli
 cp "$WORK/build/bin/whisper-cli" "$OUT/whisper-cli"

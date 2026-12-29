@@ -137,7 +137,7 @@ async function transcribeOnce(buf, format, timeoutMs) {
   try {
     const stdout = await new Promise((resolve, reject) => {
       execFile(WHISPER_BIN,
-        ["-m", WHISPER_MODEL, "-l", "pt", "-t", "2", "-nt", "-np", "-f", tmp],
+        ["-m", WHISPER_MODEL, "-l", "pt", "-t", "4", "-bs", "1", "-bo", "1", "-nt", "-np", "-f", tmp],
         { timeout: timeoutMs, killSignal: "SIGKILL", maxBuffer: 1024 * 1024 },
         (err, out, stderr) => {
           if (err) {
@@ -151,7 +151,7 @@ async function transcribeOnce(buf, format, timeoutMs) {
   } finally { fs.rmSync(tmp, { force: true }); }
 }
 
-export function transcribeLocal(buf, format, timeoutMs = 12000) {
+export function transcribeLocal(buf, format, timeoutMs = 30000) {
   const job = queue.then(() => transcribeOnce(buf, format, timeoutMs));
   queue = job.catch(() => {});
   return job;
