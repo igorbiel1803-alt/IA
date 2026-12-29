@@ -44,6 +44,9 @@ services:
         sync: false
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
+      # Video IA de verdade (Agnes, chave gratuita do dono; valor so no Render)
+      - key: AGNES_API_KEY
+        sync: false
       - key: APP_BASE_URL
         value: https://ia-academy-ai-core.onrender.com
       - key: SUPABASE_URL

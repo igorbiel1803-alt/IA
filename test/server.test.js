@@ -359,7 +359,7 @@ test("menu +: câmera/fotos/arquivos, criar imagem/vídeo honesto, plugins e pen
     assert.ok(html.includes(label), label);
   assert.match(html, /capture="environment"/);
   assert.match(html, /image\.pollinations\.ai\/prompt\//);
-  assert.match(html, /makeAnimatedVideo/); assert.match(html, /MediaRecorder/); assert.match(html, /Vídeo de IA completo ainda é pago/); assert.match(html, /vertical 9:16, 4 cenas/); assert.match(html, /Baixar vídeo/); assert.match(html, /Baixar roteiro/); assert.match(html, /videoScript/); assert.match(html, /createMediaStreamDestination/); assert.match(html, /narração na voz escolhida/);
+  assert.match(html, /makeAnimatedVideo/); assert.match(html, /MediaRecorder/); assert.match(html, /makeVideo/); assert.match(html, /personagem se mexendo/); assert.match(html, /\/api\/video\/generate/); assert.match(html, /Fazer vídeo animado mesmo assim/); assert.match(html, /vertical 9:16, 4 cenas/); assert.match(html, /Baixar vídeo/); assert.match(html, /Baixar roteiro/); assert.match(html, /videoScript/); assert.match(html, /createMediaStreamDestination/); assert.match(html, /narração na voz escolhida/);
   assert.match(html, /Pensar mais ligado/); assert.ok(html.includes("'profundo'"));
   const agent = await readFile(new URL("../server/agent.js", import.meta.url), "utf8");
   assert.match(agent, /image_url/); assert.match(agent, /nemotron-3\.5-super-vl:free/);
@@ -1171,10 +1171,76 @@ test("video: gratis so 3 por conta, pagos sem esse limite, contador e aviso plan
     assert.equal(paid.status, 200); assert.equal(pd.unlimited, true);
     assert.equal(pd.limit, null); assert.match(pd.message, /sem o limite de 3/);
     const html = await (await fetch(base + "/")).text();
-    assert.match(html, /3 vídeos com narração/);
+    assert.match(html, /3 vídeos de verdade/);
     assert.match(html, /Vídeos sem o limite de 3 do grátis/);
     assert.match(html, /claimVideo\(\)/); assert.match(html, /showVideoLimit/);
     assert.match(html, /academy-video-used-/); // contador do aparelho sem login
     assert.doesNotMatch(html, /SpeechRecognition|speechSynthesis/);
   } finally { proc.kill(); mock.close(); }
+});
+
+test("video real Agnes: sem chave 503 sem descontar; com chave gera, status e limite 3", async () => {
+  const http = await import("node:http");
+  let agnesCalls = 0; let lastBody = null; let lastAuth = null;
+  const mock = http.createServer((req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    if (req.url.startsWith("/auth/v1/user"))
+      return res.end(JSON.stringify({ id: "user-agnes-1", email: "teste@exemplo.com" }));
+    if (req.url.startsWith("/rest/v1/profiles"))
+      return res.end(JSON.stringify([{ plan_id: "free" }]));
+    if (req.url.startsWith("/rest/v1/messages")) return res.end("[]");
+    if (req.url.startsWith("/rest/v1/plan_catalog")) return res.end("[]");
+    if (req.url === "/v1/videos" && req.method === "POST") {
+      let raw = ""; req.on("data", c => raw += c); req.on("end", () => {
+        agnesCalls++; lastBody = JSON.parse(raw); lastAuth = req.headers.authorization;
+        res.end(JSON.stringify({ video_id: "vid-" + agnesCalls, status: "pending" }));
+      }); return;
+    }
+    if (req.url.startsWith("/agnesapi"))
+      return res.end(JSON.stringify({ status: "completed", progress: 100,
+        url: "https://cdn.exemplo.com/video.mp4" }));
+    res.statusCode = 404; res.end("{}");
+  });
+  await new Promise(r => mock.listen(0, "127.0.0.1", r));
+  const mockBase = `http://127.0.0.1:${mock.address().port}`;
+  const auth = { "Content-Type": "application/json", Authorization: "Bearer <redacted>" };
+  const gen = base => fetch(base + "/api/video/generate", { method: "POST", headers: auth,
+    body: JSON.stringify({ prompt: "um cachorro correndo na praia", deviceUsed: 0 }) });
+  // sem chave: 503 honesto, provedor nem chamado
+  const a = await startServer({ SUPABASE_URL: mockBase, AGNES_API_BASE: mockBase, AGNES_API_KEY: "" });
+  try {
+    const h = await (await fetch(a.base + "/api/health")).json();
+    assert.equal(h.realVideoConfigured, false);
+    const r = await gen(a.base); const d = await r.json();
+    assert.equal(r.status, 503); assert.equal(d.code, "VIDEO_PROVIDER_NOT_CONFIGURED");
+    assert.equal(agnesCalls, 0);
+    assert.equal((await fetch(a.base + "/api/video/generate", { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: "{}" })).status, 401);
+  } finally { a.proc.kill(); }
+  // com chave (mock): gera de verdade, status devolve URL, 4o bloqueia no limite 3
+  const b = await startServer({ SUPABASE_URL: mockBase, AGNES_API_BASE: mockBase,
+    AGNES_API_KEY: "chave-de-teste" });
+  try {
+    const h = await (await fetch(b.base + "/api/health")).json();
+    assert.equal(h.realVideoConfigured, true);
+    assert.match(h.realVideoProvider, /agnes-video-2\.5-flash/);
+    for (let i = 1; i <= 3; i++) {
+      const r = await gen(b.base); const d = await r.json();
+      assert.equal(r.status, 200); assert.equal(d.realVideo, true);
+      assert.equal(d.used, i); assert.equal(d.videoId, "vid-" + i);
+      const st = await (await fetch(b.base + "/api/video/status?videoId=" + d.videoId,
+        { headers: auth })).json();
+      assert.equal(st.status, "completed"); assert.match(st.url, /video\.mp4/);
+    }
+    assert.equal(lastBody.model, "agnes-video-2.5-flash");
+    assert.equal(lastBody.mode, "text"); assert.equal(lastBody.size, "720P");
+    assert.equal(lastBody.aspect_ratio, "9:16"); assert.equal(lastBody.seconds, "5");
+    assert.match(lastBody.prompt, /cachorro correndo/);
+    assert.equal(lastAuth, "Bearer " + "chave-de-teste");
+    const blocked = await gen(b.base); const bd = await blocked.json();
+    assert.equal(blocked.status, 429); assert.equal(bd.code, "VIDEO_LIMIT_REACHED");
+    assert.equal(agnesCalls, 3); // bloqueado nao chama provedor
+    const html = await (await fetch(b.base + "/")).text();
+    assert.doesNotMatch(html, /chave-de-teste/); // chave nunca vai ao navegador
+  } finally { b.proc.kill(); mock.close(); }
 });

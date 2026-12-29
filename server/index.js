@@ -356,23 +356,27 @@ app.get("/api/video/quota", async (req, res) => {
   if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
   res.json(await videoQuotaState(auth, req.query.deviceUsed));
 });
+async function claimVideoQuota(auth, deviceUsed) {
+  if (videoClaimLock.has(auth.user.id))
+    return { status: 409, body: { error: "Já estou criando um vídeo para você. Aguarde ele terminar." } };
+  videoClaimLock.add(auth.user.id);
+  try {
+    const state = await videoQuotaState(auth, deviceUsed);
+    if (!state.unlimited && state.used >= FREE_VIDEO_LIMIT)
+      return { status: 429, body: { ...state, code: "VIDEO_LIMIT_REACHED",
+        error: "Você já usou os 3 vídeos do plano grátis. Nos planos pagos (Plus R$ 29,90, Pro R$ 59,90 e Ultra R$ 99,90) vídeo não tem esse limite. Toque em Ver planos para assinar." } };
+    const used = state.unlimited ? state.used : state.used + 1;
+    if (!state.unlimited) videoUsedMemory.set(auth.user.id, used);
+    return { status: 200, body: { ...state, used, remaining: state.unlimited ? null : FREE_VIDEO_LIMIT - used,
+      message: state.unlimited ? "Plano pago: vídeos sem o limite de 3 do grátis."
+        : `Vídeo ${used} de ${FREE_VIDEO_LIMIT} do plano grátis. Restam ${FREE_VIDEO_LIMIT - used}.` } };
+  } finally { videoClaimLock.delete(auth.user.id); }
+}
 app.post("/api/video/claim", async (req, res) => {
   const auth = await authenticateRequest(req);
   if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
-  if (videoClaimLock.has(auth.user.id))
-    return res.status(409).json({ error: "Já estou criando um vídeo para você. Aguarde ele terminar." });
-  videoClaimLock.add(auth.user.id);
-  try {
-    const state = await videoQuotaState(auth, req.body?.deviceUsed);
-    if (!state.unlimited && state.used >= FREE_VIDEO_LIMIT)
-      return res.status(429).json({ ...state, code: "VIDEO_LIMIT_REACHED",
-        error: "Você já usou os 3 vídeos do plano grátis. Nos planos pagos (Plus R$ 29,90, Pro R$ 59,90 e Ultra R$ 99,90) vídeo não tem esse limite. Toque em Ver planos para assinar." });
-    const used = state.unlimited ? state.used : state.used + 1;
-    if (!state.unlimited) videoUsedMemory.set(auth.user.id, used);
-    res.json({ ...state, used, remaining: state.unlimited ? null : FREE_VIDEO_LIMIT - used,
-      message: state.unlimited ? "Plano pago: vídeos sem o limite de 3 do grátis."
-        : `Vídeo ${used} de ${FREE_VIDEO_LIMIT} do plano grátis. Restam ${FREE_VIDEO_LIMIT - used}.` });
-  } finally { videoClaimLock.delete(auth.user.id); }
+  const r = await claimVideoQuota(auth, req.body?.deviceUsed);
+  res.status(r.status).json(r.body);
 });
 app.post("/api/video/refund", async (req, res) => {
   // Geração falhou no aparelho: devolve 1 do contador para não punir o grátis.
@@ -381,6 +385,79 @@ app.post("/api/video/refund", async (req, res) => {
   const cur = videoUsedMemory.get(auth.user.id) || 0;
   if (cur > 0) videoUsedMemory.set(auth.user.id, cur - 1);
   res.json({ ok: true, used: Math.max(0, cur - 1) });
+});
+
+// Vídeo IA de verdade (personagem se mexendo): Agnes Video 2.5 Flash,
+// 720P 9:16, preço promocional US$ 0/s p/ usuário padrão (lista US$ 0,025/s,
+// promoção por tempo limitado). Chave gratuita criada pelo dono da conta e
+// colada só no Render como AGNES_API_KEY; nunca vai ao navegador/GitHub.
+// Sem a chave, responde 503 sem descontar do limite de 3 do grátis.
+const AGNES_VIDEO_MODEL = "agnes-video-2.5-flash";
+const agnesBase = () => (process.env.AGNES_API_BASE || "https://apihub.agnes-ai.com").replace(/\/$/, "");
+const realVideoConfigured = () => Boolean((process.env.AGNES_API_KEY || "").trim());
+const realVideoTasks = new Map(); // videoId -> {userId, unlimited, refunded}
+async function agnesRequest(pathname, options = {}) {
+  const r = await fetch(agnesBase() + pathname, { ...options,
+    headers: { "Content-Type": "application/json",
+      Authorization: "Bearer " + process.env.AGNES_API_KEY, ...(options.headers || {}) },
+    signal: AbortSignal.timeout(60000) });
+  const data = await r.json().catch(() => ({}));
+  return { status: r.status, data };
+}
+app.post("/api/video/generate", async (req, res) => {
+  const auth = await authenticateRequest(req);
+  if (!auth) return res.status(401).json({ error: "Entre na sua conta para gerar vídeo de verdade." });
+  const prompt = String(req.body?.prompt || "").replace(/\s+/g, " ").trim().slice(0, 900);
+  if (prompt.length < 3) return res.status(400).json({ error: "Descreva a cena do vídeo." });
+  if (!realVideoConfigured())
+    return res.status(503).json({ code: "VIDEO_PROVIDER_NOT_CONFIGURED",
+      error: "O vídeo de verdade ainda não foi ligado: falta colar a chave gratuita da Agnes no Render (AGNES_API_KEY). Nada foi descontado do seu limite." });
+  const claim = await claimVideoQuota(auth, req.body?.deviceUsed);
+  if (claim.status !== 200) return res.status(claim.status).json(claim.body);
+  try {
+    const { status, data } = await agnesRequest("/v1/videos", { method: "POST", body: JSON.stringify({
+      model: AGNES_VIDEO_MODEL, mode: "text", size: "720P", aspect_ratio: "9:16", seconds: "5", n: 1,
+      prompt: prompt + ". Vertical 9:16 cinematic video, the subject really moves naturally with realistic motion, smooth camera movement, detailed, no subtitles, no watermark." }) });
+    const videoId = data.video_id || data.id || data.task_id;
+    if (status >= 400 || !videoId) throw new Error(data?.error?.message || data?.error || ("HTTP " + status));
+    realVideoTasks.set(String(videoId), { userId: auth.user.id, unlimited: claim.body.unlimited, refunded: false });
+    res.json({ ok: true, videoId: String(videoId), status: data.status || "pending",
+      provider: "agnes-video-2.5-flash", realVideo: true, ...claim.body });
+  } catch (e) {
+    if (!claim.body.unlimited) {
+      const cur = videoUsedMemory.get(auth.user.id) || 0;
+      if (cur > 0) videoUsedMemory.set(auth.user.id, cur - 1);
+    }
+    res.status(502).json({ code: "VIDEO_PROVIDER_FAILED", refunded: true,
+      error: "O provedor de vídeo de verdade não aceitou agora e nada foi descontado do seu limite. Tente de novo em alguns minutos." });
+  }
+});
+app.get("/api/video/status", async (req, res) => {
+  const auth = await authenticateRequest(req);
+  if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
+  const videoId = String(req.query.videoId || "").trim();
+  if (!videoId) return res.status(400).json({ error: "Falta o código do vídeo." });
+  if (!realVideoConfigured())
+    return res.status(503).json({ code: "VIDEO_PROVIDER_NOT_CONFIGURED", error: "Vídeo de verdade não ligado no servidor." });
+  const task = realVideoTasks.get(videoId);
+  if (task && task.userId !== auth.user.id) return res.status(403).json({ error: "Este vídeo é de outra conta." });
+  try {
+    const { status, data } = await agnesRequest("/agnesapi?video_id=" + encodeURIComponent(videoId) +
+      "&model_name=" + encodeURIComponent(AGNES_VIDEO_MODEL));
+    if (status >= 400) throw new Error("HTTP " + status);
+    const st = String(data.status || "pending").toLowerCase();
+    const url = data.url || data.video_url || data.output?.url || null;
+    let refunded = false;
+    if ((st === "failed" || st === "error") && task && !task.unlimited && !task.refunded) {
+      task.refunded = true; refunded = true;
+      const cur = videoUsedMemory.get(auth.user.id) || 0;
+      if (cur > 0) videoUsedMemory.set(auth.user.id, cur - 1);
+    }
+    res.json({ ok: true, videoId, status: st, progress: Number(data.progress) || null,
+      url: st === "completed" ? url : null, refunded, realVideo: true });
+  } catch {
+    res.status(502).json({ code: "VIDEO_PROVIDER_FAILED", error: "Não consegui consultar o vídeo agora. Tente de novo." });
+  }
 });
 
 // Painel administrativo: somente e-mails em ADMIN_EMAILS (variável do servidor).
@@ -680,7 +757,7 @@ app.get("/api/health", (_req, res) => {
     adminConfigured: Boolean((process.env.ADMIN_EMAILS || "").trim()),
     serviceRoleConfigured: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
     naturalVoice: true,
-    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", voiceFlow: "audio-cru+envia-sozinho+erro-por-etapa", sttTest: true, sttModel: "whisper-tiny-q5-local", sttLocalReady: sttReady(), fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), knowledge: expandedStats(), knowledgeNoQuota: true, voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-4cenas-narracao-legendas-roteiro", freeVideoLimit: 3, paidVideoUnlimited: true, mediaIntentDirect: "video+imagem-sem-modelo", attachmentsLimits: "3-anexos-foto20mb-doc10mb", officialProject: true, officialPrompt: "igor-2026-12-29", fastFirstToken: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true, followFast: true,
+    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", voiceFlow: "audio-cru+envia-sozinho+erro-por-etapa", sttTest: true, sttModel: "whisper-tiny-q5-local", sttLocalReady: sttReady(), fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), knowledge: expandedStats(), knowledgeNoQuota: true, voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-4cenas-narracao-legendas-roteiro", realVideoConfigured: realVideoConfigured(), realVideoProvider: "agnes-video-2.5-flash-720p-9:16", realVideoTrial: "0-usd-segundo-promocao-limitada", freeVideoLimit: 3, paidVideoUnlimited: true, mediaIntentDirect: "video+imagem-sem-modelo", attachmentsLimits: "3-anexos-foto20mb-doc10mb", officialProject: true, officialPrompt: "igor-2026-12-29", fastFirstToken: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true, followFast: true,
     voiceEngine:{asr:"whisper-tiny-q5-local-ptbr",tts:"edge-neural-ptbr-96kbps",transport:"https-streaming-sse+frases",
      vad:"adaptativo-eco-ruido",bargeIn:"voz-acima-do-eco-ou-toque",states:["idle","listening","processing","speaking","interrupted","reconnecting","error"],
      plansBackend:true,metrics:voiceSummary(),realtimeWebrtc:"depende-servico-pago"}
