@@ -599,7 +599,7 @@ app.get("/api/health", (_req, res) => {
     paymentProvider: "mercado_pago",
     manualPix: true,
     naturalVoice: true,
-    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true
+    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", voiceFlow: "audio-cru+envia-sozinho+erro-por-etapa", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true
   });
 });
 
@@ -881,8 +881,9 @@ app.post("/api/voice/warm", voiceLimiter, async (req, res) => {
 app.post("/api/transcribe", voiceLimiter, async (req, res) => {
   const auth = await authenticateRequest(req).catch(() => null);
   if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
-  const match = /^data:audio\/([a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i.exec(req.body?.audio || "");
+  const match = /^data:audio\/([a-z0-9.+-]+)(?:;[^;,]+)*;base64,([A-Za-z0-9+/=]+)$/i.exec(req.body?.audio || ""); // aceita ;codecs=opus antes do base64
   if (!match || match[2].length > 9000000) return res.status(400).json({ error: "Não consegui ouvir esse áudio. Fale de novo, pode ser frase longa." });
+  if (match[2].length < 4000) return res.status(400).json({ error: "Áudio muito curto. Toque e fale uma frase inteira." });
   const format = match[1].includes("mp4") || match[1].includes("m4a") ? "m4a" : match[1].includes("ogg") ? "ogg" : match[1].includes("wav") ? "wav" : "webm";
   const cleanText = t => String(t || "").replace(/<\|speaker:\d+\|>/g, " ").replace(/\[(laughter|risos|silence|silêncio)\]/gi, " ").replace(/\s+/g, " ").trim();
   // Corrida paralela Fish x reserva omni: quem transcrever primeiro ganha (antes era sequencial 8s+10s).
@@ -892,7 +893,7 @@ app.post("/api/transcribe", voiceLimiter, async (req, res) => {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: process.env.STT_MODEL || "fish-audio/transcribe-2-pro:free",
           input_audio: { data: match[2], format }, language: "pt", temperature: 0, prompt: sttPrompt() })
-      }, 4500);
+      }, 9000);
       const data = await r.json().catch(() => ({}));
       const text = fixHeardText(cleanText(data.text));
       if (!r.ok || !text) throw new Error("stt fish " + r.status + " " + JSON.stringify(data).slice(0,160));
@@ -906,7 +907,7 @@ app.post("/api/transcribe", voiceLimiter, async (req, res) => {
             { type: "text", text: "Transcreva o áudio. " + sttPrompt() + " Responda só com a transcrição, sem comentários." },
             { type: "input_audio", input_audio: { data: match[2], format } }] }],
           max_tokens: 160, temperature: 0, reasoning: { exclude: true } })
-      }, 4500);
+      }, 9000);
       const data = await r.json().catch(() => ({}));
       const text = fixHeardText(cleanText(data.choices?.[0]?.message?.content));
       if (!r.ok || !text) throw new Error("stt reserva " + r.status + " " + JSON.stringify(data).slice(0,160));

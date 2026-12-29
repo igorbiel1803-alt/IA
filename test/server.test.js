@@ -442,7 +442,7 @@ test("ligação rápida: STT JSON, TTS paralelo, fala por frase em streaming", a
   for (const trecho of ["input_audio: { data: match[2], format }", "Promise.any", "nemotron-3-nano-omni", "timeoutMs = 12000"])
     assert.ok(index.includes(trecho), trecho);
   assert.doesNotMatch(index, /form\.append\("file"/);
-  for (const trecho of ["now-lastLoud>silenceMs", "audioBitsPerSecond:48000", "queueSentences", "/api/chat/stream", "fetchTts", "callAudio=new Audio()"])
+  for (const trecho of ["now-lastLoud>silenceMs", "audioBitsPerSecond:64000", "queueSentences", "/api/chat/stream", "fetchTts", "callAudio=new Audio()"])
     assert.ok(html.includes(trecho), trecho);
   for (const trecho of ['voice ? "nvidia/nemotron-3.5-lightning:free"', '"minimal"', 'max_tokens: voice ? 70', '"latency"', "google/gemma-4-26b-a4b-it:free"])
     assert.ok(agent.includes(trecho), trecho);
@@ -456,7 +456,7 @@ test("ligação rápida: STT JSON, TTS paralelo, fala por frase em streaming", a
     assert.ok(index.includes(trecho), trecho);
   assert.doesNotMatch(index, /fish-audio\/s3-pro|heygen-voice/); // sem corrida de vozes: só Edge escolhida
   assert.doesNotMatch(index, /speed: 1\.05/);
-  for (const trecho of ["WAV 16k sempre", "transcribeBlob", "noiseFloor*2.4", "ctl.abort(),12000"])
+  for (const trecho of ["WAV 16k sempre", "transcribeBlob", "noiseFloor*2", "ctl.abort(),12000"])
     assert.ok(html.includes(trecho), trecho);
 });
 
@@ -627,7 +627,7 @@ test("chamada ponta a ponta: ouvir transcrever responder falar, sem travar no te
   const fs = await import("node:fs");
   const html = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
   const index = fs.readFileSync(new URL("../server/index.js", import.meta.url), "utf8");
-  for (const trecho of ["callListenSeq","recordSpeech","transcribeBlob","voiceTurn","queueSentences","speakReply","fetchTts","speechChain","microfone sob demanda","Ouvi, mas não entendi o áudio","Voz não saiu agora"])
+  for (const trecho of ["callListenSeq","recordSpeech","transcribeBlob","voiceTurn","queueSentences","speakReply","fetchTts","speechChain","microfone sob demanda","Ouvi, mas não entendi","Voz não saiu agora"])
     assert.ok(html.includes(trecho), trecho);
   assert.doesNotMatch(html, /SpeechRecognition|speechSynthesis/); // sem beep nem voz do Google
   for (const trecho of ["edgeOnce","mesma voz texto puro","edge-tts-only","pregenerateGreetings"])
@@ -709,9 +709,9 @@ test("ouvido de longe: ganho, ruido/eco, VAD adaptativo e segmentos", async () =
   const index = fs.readFileSync(new URL("../server/index.js", import.meta.url), "utf8");
   for (const trecho of ["FAR_MIC_CONSTRAINTS","voiceIsolation:{ideal:true}","autoGainControl:{ideal:true}",
       "noiseSuppression:{ideal:true}","echoCancellation:{ideal:true}","createDynamicsCompressor",
-      "makeup.gain.setTargetAtTime","noiseFloor*2.4","voiceRatio>0.38","now-lastLoud>silenceMs",
-      "segmento contínuo","rec.start(200)","audioBitsPerSecond:48000","normaliza voz baixa",
-      "Ouvindo de longe… pode falar","recordSpeech(msg=>setCallState('listening',msg),25000,null)"])
+      "noiseFloor*2","now-lastLoud>silenceMs","Grava o stream CRU",
+      "rec.start(200)","audioBitsPerSecond:64000","normaliza voz baixa",
+      "Ouvindo você… pode falar","recordSpeech(msg=>setCallState('listening',msg),25000,null)"])
     assert.ok(html.includes(trecho), trecho);
   assert.doesNotMatch(html, /SpeechRecognition|speechSynthesis|perto do celular/);
   assert.match(index, /farHearing: true/);
@@ -737,7 +737,7 @@ test("dicionario enorme fala comum e voz rapida adaptativa", async () => {
   assert.equal(lex.fixHeardText("tudo beve"), "tudo bem");
   assert.match(lex.fixHeardText("chat ept demora demais"), /ChatGPT/);
   assert.match(lex.sttPrompt(), /um milhão de palavras/);
-  for (const trecho of ["silenceMs","lastLoud-firstLoud<2500?450","ttsClientCache","fala a primeira parte"])
+  for (const trecho of ["silenceMs","lastLoud-firstLoud<2500?650","ttsClientCache","fala a primeira parte"])
     assert.ok(html.includes(trecho), trecho);
   assert.doesNotMatch(html, /SpeechRecognition|speechSynthesis/);
   assert.match(index, /lexicon: lexiconStats\(\)/);
@@ -748,4 +748,47 @@ test("dicionario enorme fala comum e voz rapida adaptativa", async () => {
     assert.ok(h.lexicon.combinations > 1000000);
     assert.match(h.voiceFast, /silencio-adaptativo/);
   } finally { proc.kill(); }
+});
+
+test("fluxo audio completo: grava cru, envia sozinho, erro por etapa (simulado)", async () => {
+  const fs = await import("node:fs");
+  const vm = await import("node:vm");
+  const html = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  const index = fs.readFileSync(new URL("../server/index.js", import.meta.url), "utf8");
+  // Marcadores do fluxo simples igual ChatGPT/Claude
+  for (const trecho of ["Grava o stream CRU","requestSubmit()","err.stage='permissao'",
+      "err.stage='transcricao'","Microfone bloqueado","Sua conta desconectou",
+      "Gravando… toque de novo para enviar","Erro ao responder: "])
+    assert.ok(html.includes(trecho), trecho);
+  assert.doesNotMatch(html, /createMediaStreamDestination/); // nao grava saida processada (saia muda)
+  assert.match(index, /voiceFlow: "audio-cru\+envia-sozinho\+erro-por-etapa"/);
+  assert.match(index, /codecs=opus antes do base64/);
+  // Simulacao: AudioContext SUSPENSO (caso Android) nao pode gerar audio mudo nem travar.
+  const trecho = html.slice(html.indexOf("const FAR_MIC_CONSTRAINTS"), html.indexOf("async function compressAudio"));
+  const tracks = [{ stopped: false, stop() { this.stopped = true; } }];
+  class FakeRecorder {
+    constructor(stream, opts) { this.stream = stream; this.mimeType = opts?.mimeType || "audio/webm"; this.state = "inactive"; }
+    static isTypeSupported() { return true; }
+    start() { this.state = "recording"; this.ondataavailable({ data: new Blob([new Uint8Array(4000)]) }); }
+    stop() { this.state = "inactive"; setTimeout(() => this.onstop && this.onstop(), 5); }
+  }
+  const sandbox = {
+    console, setInterval, clearInterval, setTimeout, Blob, Date, Math, Uint8Array,
+    navigator: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => tracks }) } },
+    window: { AudioContext: class { constructor() { this.state = "suspended"; }
+      createMediaStreamSource() { return { connect() {} }; }
+      createAnalyser() { return { fftSize: 1024, getByteTimeDomainData(a) { a.fill(128); } }; }
+      resume() { return Promise.reject(new Error("suspenso")); } close() { return Promise.resolve(); } } },
+    MediaRecorder: FakeRecorder, activeStop: null,
+  };
+  sandbox.window.MediaRecorder = FakeRecorder;
+  vm.createContext(sandbox);
+  vm.runInContext("let activeStop=null;function stopRecording(){if(activeStop){const f=activeStop;activeStop=null;f();}}\n" + trecho + "\nthis.recordSpeech=recordSpeech;this.stopRecording=stopRecording;", sandbox);
+  const status = [];
+  const promise = sandbox.recordSpeech(m => status.push(m), 20000, null);
+  await new Promise(r => setTimeout(r, 300));
+  sandbox.stopRecording(); // segundo toque: para e manda
+  const blob = await promise;
+  assert.ok(blob && blob.size > 1500, "audio gravado mesmo com AudioContext suspenso");
+  assert.ok(tracks[0].stopped, "microfone desligado depois do onstop");
 });

@@ -712,66 +712,61 @@ function recordSpeech(onStatus,maxMs=20000,sharedStream=null){
  return new Promise(async(resolve,reject)=>{
   let stream=sharedStream;
   try{if(!stream)stream=await getFarMicStream();}
-  catch(e){reject(new Error('Permita o microfone no navegador para falar.'));return;}
+  catch(e){const err=new Error(e?.name==='NotAllowedError'||e?.name==='SecurityError'?'Microfone bloqueado. Toque no cadeado do navegador, permita o microfone e tente de novo.':'Não consegui abrir o microfone. Feche outros apps que usam o microfone e tente de novo.');err.stage='permissao';reject(err);return;}
   const mime=['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg;codecs=opus'].find(m=>MediaRecorder.isTypeSupported?.(m))||'';
-  const chunks=[];let heard=false,lastLoud=Date.now(),started=Date.now(),done=false,firstLoud=0;
-  let ctx,analyser,recordStream=stream,makeup=null,noiseFloor=0.004,candidateFrames=0,segmentExtended=false;
+  const chunks=[];let heard=false,lastLoud=Date.now(),started=Date.now(),done=false,firstLoud=0,vadDead=false,signalSeen=false;
+  /* Grava o stream CRU do microfone. Antes gravava a saída processada do
+     AudioContext: no Android ele nasce suspenso (o toque já passou quando a
+     permissão volta) e a gravação saía MUDA — ela não entendia nada.
+     O analisador agora é só um "ouvido" para detectar silêncio; o reforço
+     de voz de longe acontece depois, em compressAudio. */
+  let ctx=null,analyser=null,noiseFloor=0.003;
   try{
-   ctx=new(window.AudioContext||window.webkitAudioContext)({sampleRate:48000});
+   ctx=new(window.AudioContext||window.webkitAudioContext)();
    const source=ctx.createMediaStreamSource(stream);
-   const highpass=ctx.createBiquadFilter();highpass.type='highpass';highpass.frequency.value=75;highpass.Q.value=0.7;
-   const presence=ctx.createBiquadFilter();presence.type='peaking';presence.frequency.value=3000;presence.Q.value=0.8;presence.gain.value=3;
-   const compressor=ctx.createDynamicsCompressor();compressor.threshold.value=-48;compressor.knee.value=24;compressor.ratio.value=4;compressor.attack.value=0.003;compressor.release.value=0.25;
-   makeup=ctx.createGain();makeup.gain.value=2.4; /* reforço inicial para voz de longe */
    analyser=ctx.createAnalyser();analyser.fftSize=1024;analyser.smoothingTimeConstant=0.35;
-   const destination=ctx.createMediaStreamDestination();
-   source.connect(highpass);highpass.connect(presence);presence.connect(compressor);compressor.connect(makeup);makeup.connect(analyser);makeup.connect(destination);
-   recordStream=destination.stream;
+   source.connect(analyser);
    ctx.resume?.().catch(()=>{});
-  }catch(e){analyser=null;recordStream=stream;}
-  const rec=new MediaRecorder(recordStream,{...(mime?{mimeType:mime}:{}),audioBitsPerSecond:48000});
+  }catch(e){analyser=null;}
+  let rec;
+  try{rec=new MediaRecorder(stream,{...(mime?{mimeType:mime}:{}),audioBitsPerSecond:64000});}
+  catch(e){try{rec=new MediaRecorder(stream);}catch(e2){if(!sharedStream)stream.getTracks().forEach(t=>t.stop());const err=new Error('Este navegador não grava áudio aqui. Use o Chrome atualizado.');err.stage='gravacao';reject(err);return;}}
+  const cleanup=()=>{if(!sharedStream)stream.getTracks().forEach(t=>t.stop());ctx?.close?.().catch(()=>{});};
   const finish=()=>{if(done)return;done=true;clearInterval(timer);
-   try{if(rec.state!=='inactive')rec.stop();}catch(e){}
-   if(!sharedStream)stream.getTracks().forEach(t=>t.stop());ctx?.close?.().catch(()=>{});};
+   /* Espera o onstop entregar o último pedaço ANTES de desligar microfone
+      e AudioContext — desligar antes cortava o áudio no meio. */
+   try{if(rec.state!=='inactive')rec.stop();else{cleanup();resolve(blobOrNull());}}catch(e){cleanup();resolve(blobOrNull());}};
+  const blobOrNull=()=>{const total=chunks.reduce((a,c)=>a+c.size,0);
+   return total>1500?new Blob(chunks,{type:rec.mimeType||mime||'audio/webm'}):null;};
   activeStop=finish;
   const timer=setInterval(()=>{
-   if(analyser){
+   const now=Date.now();
+   if(analyser&&ctx?.state==='running'){
     const data=new Uint8Array(analyser.fftSize);analyser.getByteTimeDomainData(data);
     let sum=0,peak=0;for(const v of data){const d=(v-128)/128;sum+=d*d;peak=Math.max(peak,Math.abs(d));}
     const rms=Math.sqrt(sum/data.length);
-    const freq=new Uint8Array(analyser.frequencyBinCount);analyser.getByteFrequencyData(freq);
-    const binHz=(ctx.sampleRate||48000)/analyser.fftSize;let voiceEnergy=0,totalEnergy=0;
-    for(let i=0;i<freq.length;i++){const hz=i*binHz,e=(freq[i]/255)**2;if(hz>=80&&hz<=8000)totalEnergy+=e;if(hz>=250&&hz<=3800)voiceEnergy+=e;}
-    const voiceRatio=totalEnergy?voiceEnergy/totalEnergy:0;
-    /* Limiar baixo, mas preso ao ruído do ambiente: escuta longe sem
-       disparar com ventilador/TV. Fala fraca precisa cair na faixa da voz. */
-    const threshold=Math.min(0.018,Math.max(0.0035,noiseFloor*2.4));
-    const candidate=(rms>threshold&&voiceRatio>0.38&&peak>threshold*1.8)||rms>threshold*3;
-    if(candidate){
-     candidateFrames++;
-     if(candidateFrames>=2||rms>threshold*3){if(!heard)firstLoud=Date.now();heard=true;lastLoud=Date.now();onStatus?.('Ouvindo você…');}
-    }else{
-     candidateFrames=0;
-     if(!heard||Date.now()-lastLoud>1200)noiseFloor=Math.min(0.02,noiseFloor*0.95+rms*0.05);
-    }
-    if(makeup&&ctx){
-     const wanted=rms<0.012?5:rms<0.03?3.6:rms>0.28?1.1:2.4;
-     makeup.gain.setTargetAtTime(wanted,ctx.currentTime,0.12); /* ganho automático extra, sem estourar */
-    }
+    if(rms>0.0006||peak>0.004)signalSeen=true;
+    const threshold=Math.min(0.012,Math.max(0.0025,noiseFloor*2));
+    if(rms>threshold||peak>0.025){
+     if(!heard){firstLoud=now;onStatus?.('Ouvindo você…');}
+     heard=true;lastLoud=now;
+    }else if(!heard||now-lastLoud>1200)noiseFloor=Math.min(0.015,noiseFloor*0.95+rms*0.05);
+   }else if(!vadDead&&now-started>2500&&!signalSeen){
+    /* Analisador morto (AudioContext suspenso): não trava esperando silêncio
+       que nunca é detectado. Grava e a pessoa toca de novo para enviar. */
+    vadDead=true;heard=true;firstLoud=started;lastLoud=now;
+    onStatus?.('Gravando… toque de novo para enviar.');
    }
-   const now=Date.now();
-   const silenceMs=!firstLoud?900:(lastLoud-firstLoud<2500?450:lastLoud-firstLoud<6000?650:900); /* silêncio adaptativo: frase curta responde rápido, fala picada não corta */
-   if(heard&&now-lastLoud>silenceMs)finish();
-   else if(!heard&&now-started>10000)finish();
-   else if(now-started>maxMs){
-    if(heard&&now-lastLoud<silenceMs&&!segmentExtended){segmentExtended=true;started=now;onStatus?.('Ouvindo você… continue falando.');} /* segmento contínuo */
-    else finish();
-   }
+   const silenceMs=!firstLoud?700:(lastLoud-firstLoud<2500?650:lastLoud-firstLoud<6000?750:900);
+   if(!vadDead&&heard&&now-lastLoud>silenceMs)finish();
+   else if(!vadDead&&!heard&&now-started>10000)finish();
+   else if(now-started>maxMs)finish();
   },40);
-  rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);}; /* segmentos de 200ms */
-  rec.onstop=()=>{activeStop=null;resolve(heard||!analyser?new Blob(chunks,{type:rec.mimeType||mime||'audio/webm'}):null);};
-  rec.onerror=()=>{activeStop=null;if(!sharedStream)stream.getTracks().forEach(t=>t.stop());ctx?.close?.().catch(()=>{});reject(new Error('Não consegui gravar. Tente de novo.'));};
-  rec.start(200);onStatus?.('Ouvindo de longe… pode falar.');
+  rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+  rec.onstop=()=>{activeStop=null;cleanup();resolve(blobOrNull());};
+  rec.onerror=()=>{activeStop=null;cleanup();const err=new Error('Não consegui gravar. Tente de novo.');err.stage='gravacao';reject(err);};
+  try{rec.start(200);}catch(e){cleanup();const err=new Error('Não consegui começar a gravar. Tente de novo.');err.stage='gravacao';reject(err);return;}
+  onStatus?.('Ouvindo você… pode falar.');
  });
 }
 async function compressAudio(blob){ /* limpa, reforça voz longe e manda WAV mono 16kHz */
@@ -812,31 +807,33 @@ function fixHeard(t){return String(t||'')
 async function transcribeBlob(blob){
  blob=await compressAudio(blob);
  const dataUrl=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(blob);});
+ let r,data;
  try{
-  const r=await fetch('/api/transcribe',{method:'POST',headers:await authHeaders(),body:JSON.stringify({audio:dataUrl})});
-  const data=await r.json().catch(()=>({}));
-  if(!r.ok)throw new Error(data.error||'Não consegui transcrever.');
-  const text=fixHeard((data.text||'').trim());if(text)return text;
-  throw new Error('vazio');
- }catch(serverErr){
-  /* Erro visível: nada de ouvir de novo escondido (a pessoa já falou). */
-  throw new Error('Não consegui transcrever agora. Fale de novo, pode ser de longe.');
- }
+  r=await fetch('/api/transcribe',{method:'POST',headers:await authHeaders(),body:JSON.stringify({audio:dataUrl})});
+  data=await r.json().catch(()=>({}));
+ }catch(e){const err=new Error('Sem conexão para transcrever. Confira a internet e fale de novo.');err.stage='transcricao';throw err;}
+ if(!r.ok){const err=new Error(r.status===401?'Sua conta desconectou. Entre de novo para falar.':r.status===429?'Muitas falas em pouco tempo. Aguarde um minuto.':(data.error||'Não consegui transcrever agora. Fale de novo.'));err.stage='transcricao';err.status=r.status;throw err;}
+ const text=fixHeard((data.text||'').trim());
+ if(text)return text;
+ const err=new Error('Ouvi, mas não entendi. Fale um pouco mais alto ou de novo.');err.stage='transcricao';throw err;
 }
 let dictating=false;
 micBtn.onclick=async()=>{
- if(dictating){stopRecording();return;}
+ if(dictating){stopRecording();return;} /* segundo toque: para e manda */
  if(!canRecord){voiceFallback('Seu aparelho/navegador não suporta microfone aqui. Tente o Chrome atualizado ou digite.');return;}
  if(!authSession){voiceFallback('Entre na sua conta para falar por microfone.');authGate.classList.remove('hidden');return;}
  dictating=true;micBtn.classList.add('listening');
  try{
   const blob=await recordSpeech(msg=>voiceFallback(msg));
-  if(!blob){voiceFallback('Não ouvi nada. Toque no microfone e pode falar de longe.');}
-  else{voiceFallback('Transcrevendo…');const text=await transcribeBlob(blob);
-   if(text){input.value=(input.value?input.value+' ':'')+text;input.dispatchEvent(new Event('input'));voiceFallback('');}
-   else voiceFallback('Não entendi. Tente de novo.');}
+  if(!blob){voiceFallback('Não ouvi nada. Toque no microfone e pode falar.');}
+  else{voiceFallback('Entendendo…');const text=await transcribeBlob(blob);
+   /* Igual ChatGPT/Claude: clicou em mandar áudio, ela escuta e manda.
+      Não fica só preenchendo a caixa esperando outro toque. */
+   input.value=text;input.dispatchEvent(new Event('input'));voiceFallback('');
+   dictating=false;micBtn.classList.remove('listening');
+   document.getElementById('form').requestSubmit();return;}
  }catch(e){voiceFallback(e.message);}
- dictating=false;micBtn.classList.remove('listening');input.focus();
+ dictating=false;micBtn.classList.remove('listening');
 };
 let activeRecog=null;
 function warmVoice(){if(!authSession)return;authHeaders().then(h=>fetch('/api/voice/warm',{method:'POST',headers:h,body:JSON.stringify({voice:chosenVoice()})})).catch(()=>{});fetch('/api/health',{cache:'no-store'}).catch(()=>{});}
@@ -937,7 +934,7 @@ async function speakReplyNow(text){if(!callActive||callMuted)return;
     let settled=false;
     const finish=fn=>v=>{if(settled)return;settled=true;clearTimeout(watchdog);callAudio.onended=null;callAudio.onerror=null;if(speechDone===done)speechDone=null;fn(v);};
     const done=finish(resolve);speechDone=done;
-    const watchdog=setTimeout(done,30000);
+    const watchdog=setTimeout(done,Math.min(30000,Math.max(6000,blob.size/12+3000))); /* 96kbps: tamanho estima a duração; não pendura 30s */
     callAudio.onended=done;
     callAudio.onerror=()=>finish(reject)(new Error('audio erro'));
     const tryPlay=()=>callAudio.play().catch(err=>{
@@ -1003,31 +1000,36 @@ async function voiceTurn(text){
   persistMessage('assistant',reply).catch(()=>{});
   voiceTranscript.textContent=reply;
   await Promise.race([speakQueue,new Promise(r=>setTimeout(r,30000))]);
- }catch(err){if(turn!==callTurnSeq||err.name==='AbortError')return;voiceTranscript.textContent=err.message;if(err.code==='LIMIT_REACHED'||err.newChat){history=[];showLimitNewChat(err.message);await speakReply('Limite grátis atingido. Abri um novo chat: perguntas comuns eu respondo, e o modelo volta quando o limite liberar. Pode falar.');}if(!reply)history.pop();}
+ }catch(err){if(turn!==callTurnSeq||err.name==='AbortError')return;voiceTranscript.textContent='Erro ao responder: '+err.message;setCallState('','Toque para falar');if(err.code==='LIMIT_REACHED'||err.newChat){history=[];showLimitNewChat(err.message);await speakReply('Limite grátis atingido. Abri um novo chat: perguntas comuns eu respondo, e o modelo volta quando o limite liberar. Pode falar.');}if(!reply)history.pop();}
  if(turn!==callTurnSeq)return;callAbort=null;stopBargeIn();callBusy=false;
  if(callActive&&!callMuted)listenCall();
  else if(callActive)setCallState('','Toque para falar');
 }
 async function listenCall(){
  if(!callActive||callMuted||callBusy||callListening)return;
- callListening=true;const mySeq=++callListenSeq;setCallState('listening','Ouvindo você…');
+ callListening=true;const mySeq=++callListenSeq;setCallState('listening','Ouvindo você… pode falar.');
+ let stage='microfone';
  try{
   const blob=await recordSpeech(msg=>setCallState('listening',msg),25000,null);if(mySeq!==callListenSeq)return;callListening=false;
   if(!callActive||callMuted||callBusy)return;
   if(!blob){
-   if(++callErrors>=3){voiceTranscript.textContent='Não consegui ouvir. Pode falar de longe ou encerre e tente de novo.';setCallState('','Toque para falar');return;}
-   return listenCall();
+   if(++callErrors>=3){voiceTranscript.textContent='Não consegui ouvir. Toque na esfera e fale de novo.';setCallState('','Toque para falar');callErrors=0;return;}
+   voiceTranscript.textContent='Não ouvi nada. Pode falar.';return listenCall();
   }
-  setCallState('','Entendendo…');
+  stage='transcricao';setCallState('','Entendendo o que você falou…');
   const text=await transcribeBlob(blob);
   if(mySeq!==callListenSeq||!callActive||callMuted)return;
-  if(text){callErrors=0;voiceTranscript.textContent=text;voiceTurn(text);return;}
-  if(++callErrors>=3){voiceTranscript.textContent='Ouvi, mas não entendi o áudio. Fale de novo, pode ser de longe.';setCallState('','Toque para falar');return;}
-  listenCall();
+  callErrors=0;voiceTranscript.textContent='Você: '+text;voiceTurn(text);return;
  }catch(e){if(mySeq!==callListenSeq)return;callListening=false;
   if(!callActive||callMuted)return;
-  if(++callErrors>=3){voiceTranscript.textContent='Não consegui ouvir. Fale de novo, pode ser de longe.';setCallState('','Ouvindo você…');callErrors=0;return listenCall();}
-  voiceTranscript.textContent='Não ouvi direito, fala de novo.';return listenCall();
+  /* Erro visível por etapa: permissão/conta/servidor param e explicam,
+     em vez de repetir "não ouvi" escondendo a causa de verdade. */
+  if(e.stage==='permissao'||e.status===401||e.status===429){
+   voiceTranscript.textContent=e.message;setCallState('','Toque para falar');callErrors=0;return;
+  }
+  if(++callErrors>=3){voiceTranscript.textContent=e.message||'Não consegui ouvir. Toque na esfera e fale de novo.';setCallState('','Toque para falar');callErrors=0;return;}
+  voiceTranscript.textContent=e.message||'Não ouvi direito, fala de novo.';
+  return listenCall();
  }
 }
 function endCall(){
@@ -1061,7 +1063,7 @@ voiceOrb.onclick=()=>{
 document.getElementById('voiceCamera').onclick=()=>{document.getElementById('cameraInput').click();};
 document.getElementById('voiceTest').onclick=async()=>{
  if(!callActive)return;unlockVoice();callMuted=false;voiceMute.setAttribute('aria-pressed','false');
- callTurnSeq++;stopRecording();callListening=false;callBusy=true;lastSpoken='';
+ callTurnSeq++;stopRecording();stopSpeaking();callListening=false;callBusy=true;lastSpoken='';
  voiceTranscript.textContent='Testando a voz…';
  await speakReply('Oi, Igor. Minha voz está funcionando.');
  callBusy=false;
