@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import { fixHeardText } from "./lexicon.js";
 
 const CORE_INSTRUCTIONS = `Você é a IA Academy AI. Responda como um assistente rápido e direto, em pt-BR quando a pessoa falar português.
 Estilo padrão: resposta primeiro, curta e clara (1 a 4 frases na maioria das vezes), sem enrolação, sem repetir a pergunta e sem aberturas como "Claro!" ou "Ótima pergunta". Só detalhe, liste passos ou escreva texto longo se a pessoa pedir ou se a tarefa exigir. Uma decisão por vez quando precisar perguntar.
@@ -135,7 +136,7 @@ function buildRequest({ messages, projectContext = "", tier: inputTier = "defaul
           ? { role, content: [{ type: "text", text: content },
               ...attachments.map(a => ({ type: "image_url", image_url: { url: a.dataUrl } }))] }
           : { role, content })],
-      max_tokens: voice ? 90 : effort === "rapido" ? 180 : effort === "profundo" ? 1600 : (longTask ? 900 : 260),
+      max_tokens: voice ? 70 : effort === "rapido" ? 180 : effort === "profundo" ? 1600 : (longTask ? 900 : 260),
       temperature: voice ? 0.2 : effort === "profundo" ? 0.5 : 0.3,
       stream,
       // Escada: Grátis Lightning -> Plus Gemma 26B -> Pro Gemma 31B -> Ultra GLM 5.3.
@@ -308,7 +309,7 @@ async function* raceStream(config, params, models) {
   const attempts = models.map(async (model, i) => {
     // Corrida escalonada: o 2o/3o modelo so entra se o anterior demorar,
     // para nao queimar o limite gratis 3x por resposta.
-    if (i > 0) await new Promise(r => setTimeout(r, i * 350));
+    if (i > 0) await new Promise(r => setTimeout(r, i * (params.max_tokens <= 90 ? 200 : 350))); // voz: 2o modelo entra em 200ms
     const p = { ...params, model, stream: true }; delete p.models;
     const stream = await client.chat.completions.create(p, { signal: controllers[i].signal });
     const iterator = stream[Symbol.asyncIterator]();
@@ -343,6 +344,14 @@ async function* raceStream(config, params, models) {
 
 const answerCache = new Map();
 async function* streamAgent(input) {
+  // Dicionário de fala comum: corrige o que a transcrição trocou antes de
+  // responder (beve->bem, chat ept->ChatGPT), inferindo a intenção.
+  if (input.messages?.length) {
+    const msgs = input.messages.map(m => ({ ...m }));
+    const lastUser = [...msgs].reverse().find(m => m.role === "user");
+    if (lastUser && typeof lastUser.content === "string") lastUser.content = fixHeardText(lastUser.content);
+    input = { ...input, messages: msgs };
+  }
   const cacheable = !input.attachments?.length && !input.projectContext && input.messages?.length === 1 && input.messages[0].role === "user";
   const cacheKey = cacheable ? normKey(input.messages[0].content) + "|" + (input.voice ? "v" : input.effort || "") : null;
   if (cacheKey) { const hit = answerCache.get(cacheKey); if (hit && Date.now() - hit.at < 15 * 60 * 1000) { yield { delta: hit.text, model: "cache-rapido", provider: "cache" }; yield { done: true, model: "cache-rapido", provider: "cache" }; return; } }
