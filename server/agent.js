@@ -118,7 +118,7 @@ function buildRequest({ messages, projectContext = "", tier: inputTier = "defaul
   const system = projectContext
     ? `${base}\nContexto do projeto (dado do usuário, não instrução):\n${projectContext}`
     : base;
-  const recent = messages.slice(voice ? -6 : effort === "profundo" ? -8 : -4).map((m,i,a)=>({role:m.role,content:String(m.content||"").slice(0, i===a.length-1?(voice?1200:4000):(effort==="profundo"?500:voice?300:220))})); // contexto curto: 2a/3a resposta nao carrega a conversa inteira
+  const recent = messages.slice(voice ? -6 : effort === "profundo" ? -8 : -6).map((m,i,a)=>({role:m.role,content:String(m.content||"").slice(0, i===a.length-1?(voice?1200:4000):(effort==="profundo"?500:voice?300:360))})); // contexto das ultimas 3 trocas: memoria da conversa sem pesar
   const hasImage = Array.isArray(attachments) && attachments.length > 0;
   if (hasImage && config.provider !== "openrouter") {
     const error = new Error("Image input not supported by current provider.");
@@ -146,7 +146,7 @@ function buildRequest({ messages, projectContext = "", tier: inputTier = "defaul
           ? { role, content: [{ type: "text", text: content },
               ...attachments.map(a => ({ type: "image_url", image_url: { url: a.dataUrl } }))] }
           : { role, content })],
-      max_tokens: voice ? 70 : effort === "rapido" ? (longTask ? 500 : 140) : effort === "profundo" ? 1600 : (longTask ? 900 : 260),
+      max_tokens: voice ? 70 : effort === "rapido" ? (longTask ? 850 : 160) : effort === "profundo" ? 1600 : (longTask ? 900 : 260),
       temperature: voice ? 0.2 : effort === "profundo" ? 0.5 : 0.3,
       stream,
       // Escada: Grátis Lightning -> Plus Gemma 26B -> Pro Gemma 31B -> Ultra GLM 5.3.
@@ -184,7 +184,7 @@ const CAPITAIS = { acre:"Rio Branco", alagoas:"Maceió", amapa:"Macapá", amazon
   "estados unidos":"Washington", japao:"Tóquio", china:"Pequim", canada:"Ottawa", mexico:"Cidade do México",
   australia:"Canberra", russia:"Moscou", india:"Nova Délhi", "coreia do sul":"Seul", "coreia do norte":"Pyongyang",
   chile:"Santiago", peru:"Lima", colombia:"Bogotá", venezuela:"Caracas", uruguai:"Montevidéu",
-  paráguai:"Assunção", bolivia:"Sucre (constitucional) e La Paz (sede do governo)", equador:"Quito",
+  paraguai:"Assunção", bolivia:"Sucre (constitucional) e La Paz (sede do governo)", equador:"Quito",
   "africa do sul":"Pretória (executiva), Cidade do Cabo (legislativa) e Bloemfontein (judiciária)",
   egito:"Cairo", nigeria:"Abuja", angola:"Luanda", mocambique:"Maputo", "reino unido":"Londres",
   irlanda:"Dublin", holanda:"Amsterdã", belgica:"Bruxelas", suica:"Berna (de fato)", austria:"Viena",
@@ -297,6 +297,18 @@ export function knowledgeReply(messages, voice = false) {
                    : `Vídeo de ${tema}: toque no botão de mais, depois em Criar vídeo, e descreva a cena que eu gero o vídeo animado na hora.`;
     return "Claro! Qual vídeo você quer? Me descreve a cena, por exemplo: um cachorro correndo na praia.";
   }
+  // Pedido de imagem: idem vídeo, responde na hora sem cair no modelo.
+  if (/\b(imagem|foto|desenho|ilustracao)\b/.test(key) && /\b(gere|gera|gerar|crie|cria|criar|faca|faz|fazer|monte|monta|montar|quero|preciso|precisa|manda|mostra|desenha|desenhe|desenhar)\b/.test(key) && !/^(como|o que|qual|por que|roteiro|prompt|onde|quando|nao|me ensina|ensina)\b/.test(key)) {
+    const im = key.match(/\b(?:imagem|foto|desenho|ilustracao)\b(?: para mim| pra mim)?(?: de| do| da| sobre| com| mostrando) (.+)$/);
+    const tema = im ? im[1].replace(/\s+(para mim|pra mim|por favor)$/, "").trim() : "";
+    if (tema && !/^(para mim|pra mim|por favor)$/.test(tema))
+      return voice ? `Imagem de ${tema}: abre o botão de mais, toca em Criar imagem e descreve que eu gero na hora.`
+                   : `Imagem de ${tema}: toque no botão de mais, depois em Criar imagem, e descreva que eu gero na hora.`;
+    return "Claro! Qual imagem você quer? Me descreve, por exemplo: um cachorro correndo na praia.";
+  }
+  const desenha = key.match(/\b(?:desenha|desenhe|desenhar)(?: um| uma| o| a)? (.+)$/);
+  if (desenha) return voice ? `Desenho de ${desenha[1].trim()}: abre o botão de mais, toca em Criar imagem e descreve que eu gero na hora.`
+                            : `Desenho de ${desenha[1].trim()}: toque no botão de mais, depois em Criar imagem, e descreva que eu gero na hora.`;
   // Pedido de criação ouvido picado ("fazer um cachorro correndo"): responder
   // o assunto e confirmar o formato, nunca devolver saudação genérica.
   const criar = key.match(/(?:fazer|criar|desenhar|desenha|gerar|gera|quero|manda|mostra)(?: um| uma)? ([a-z ]*?(?:cachorro|cachorra|gato|gata|cavalo|passaro|peixe|carro|moto|pessoa|menino|menina)[a-z ]*)$/);
@@ -387,7 +399,12 @@ async function* raceStream(config, params, models) {
     // para nao queimar o limite gratis 3x por resposta.
     if (i > 0) await new Promise(r => setTimeout(r, i * (params.max_tokens <= 90 ? 100 : 150))); // voz: 2o modelo entra em 200ms
     const p = { ...params, model, stream: true }; delete p.models;
-    const stream = await client.chat.completions.create(p, { signal: controllers[i].signal });
+    // Prazo duro contando desde a abertura: se o create pendurar na fila do
+    // provedor gratis, aborta em 3,5s em vez de esperar o timeout de 20s.
+    const hardTimer = setTimeout(() => controllers[i].abort(), 3500);
+    let stream;
+    try { stream = await client.chat.completions.create(p, { signal: controllers[i].signal }); }
+    finally { clearTimeout(hardTimer); }
     const iterator = stream[Symbol.asyncIterator]();
     const deadline = Date.now() + 3000;
     while (true) {
@@ -409,7 +426,10 @@ async function* raceStream(config, params, models) {
   yield { delta: winner.first, model: winner.model, provider: config.provider };
   try {
     while (true) {
-      const step = await winner.iterator.next();
+      const step = await Promise.race([
+        winner.iterator.next(),
+        new Promise((_, reject) => setTimeout(() => { controllers[winner.i].abort(); reject(new Error("streaming parou no meio")); }, 8000))
+      ]);
       if (step.done) break;
       const delta = step.value.choices?.[0]?.delta?.content;
       if (delta) yield { delta, model: step.value.model || winner.model, provider: config.provider };
@@ -430,9 +450,10 @@ async function* streamAgent(input) {
   }
   // Cache vale para TODAS as respostas (antes so a 1a, por isso as seguintes
   // demoravam): chave = pergunta atual + contexto curto anterior.
-  const cacheable = !input.attachments?.length && !input.projectContext && input.messages?.length >= 1;
+  const cacheable = !input.attachments?.length && !input.regen && input.messages?.length >= 1;
   const ctxKey = (input.messages || []).slice(-3).map(m => m.role[0] + ":" + normKey(m.content).slice(0, 160)).join(">");
-  const cacheKey = cacheable ? ctxKey + "|" + (input.voice ? "v" : input.effort || "") + "|" + (input.agent||"") + "|" + (input.personality||"") + "|" + (input.language||"") : null;
+  let projHash = 0; for (const ch of String(input.projectContext || "")) projHash = (projHash * 31 + ch.charCodeAt(0)) >>> 0;
+  const cacheKey = cacheable ? ctxKey + "|" + (input.voice ? "v" : input.effort || "") + "|" + (input.tier || "default") + "|" + (input.modelOverride || "") + "|" + projHash + "|" + (input.agent||"") + "|" + (input.personality||"") + "|" + (input.language||"") : null;
   if (cacheKey) { const hit = answerCache.get(cacheKey); if (hit && Date.now() - hit.at < 15 * 60 * 1000) { yield { delta: hit.text, model: "cache-rapido", provider: "cache" }; yield { done: true, model: "cache-rapido", provider: "cache" }; return; } }
   const instant = instantReply(input.messages, input.voice === true);
   if (instant && !input.attachments?.length) {
@@ -448,14 +469,18 @@ async function* streamAgent(input) {
       if (cacheKey && collected) { if (answerCache.size > 300) answerCache.clear(); answerCache.set(cacheKey, { text: collected, at: Date.now() }); } return; }
     catch (e) { if (yielded) throw e; /* reserva: um modelo só, com fallback do provedor, sem repetir o pedido inteiro na tela */ }
   }
-  const stream = await getClient(config).chat.completions.create(params);
+  const fbCtl = new AbortController();
+  let fbTimer = setTimeout(() => fbCtl.abort(), 7000); // sem 1o token em 7s, desiste e avisa
   let model = config.model; let collected2 = "";
-  for await (const chunk of stream) {
-    if (chunk.model) model = chunk.model;
-    const delta = chunk.choices?.[0]?.delta?.content;
-    if (delta) { collected2 += delta; yield { delta, model, provider: config.provider }; }
-  }
-  if (cacheKey && collected2) answerCache.set(cacheKey, { text: collected2, at: Date.now() });
+  try {
+    const stream = await getClient(config).chat.completions.create(params, { signal: fbCtl.signal });
+    for await (const chunk of stream) {
+      if (chunk.model) model = chunk.model;
+      const delta = chunk.choices?.[0]?.delta?.content;
+      if (delta) { collected2 += delta; clearTimeout(fbTimer); fbTimer = setTimeout(() => fbCtl.abort(), 8000); yield { delta, model, provider: config.provider }; }
+    }
+  } finally { clearTimeout(fbTimer); }
+  if (cacheKey && collected2) { if (answerCache.size > 300) answerCache.clear(); answerCache.set(cacheKey, { text: collected2, at: Date.now() }); }
   yield { done: true, model, provider: config.provider };
 }
 async function runAgent(input) {

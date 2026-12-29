@@ -391,7 +391,7 @@ test("correções 2026-12-28: microfone/câmera liberados, login sem CDN, tamanh
     assert.match(html, /overflow-x:hidden/);
     const big = await fetch(base + "/api/chat", { method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: [{ role: "user", content: "x".repeat(5000000) }] }) });
+      body: JSON.stringify({ messages: [{ role: "user", content: "x".repeat(12000000) }] }) }); // chat aceita 11mb p/ 3 fotos
     assert.equal(big.status, 413);
     assert.match((await big.json()).error, /muito grande/);
   } finally { proc.kill(); }
@@ -737,7 +737,7 @@ test("dicionario enorme fala comum e voz rapida adaptativa", async () => {
   assert.equal(lex.fixHeardText("tudo beve"), "tudo bem");
   assert.match(lex.fixHeardText("chat ept demora demais"), /ChatGPT/);
   assert.match(lex.sttPrompt(), /um milhão de palavras/);
-  for (const trecho of ["silenceMs","lastLoud-firstLoud<2500?650","ttsClientCache","fala a primeira parte"])
+  for (const trecho of ["silenceMs","lastLoud-firstLoud<2500?800","ttsClientCache","fala a primeira parte"])
     assert.ok(html.includes(trecho), trecho);
   assert.doesNotMatch(html, /SpeechRecognition|speechSynthesis/);
   assert.match(index, /lexicon: lexiconStats\(\)/);
@@ -904,7 +904,180 @@ test("pedido de video nao trava em Preparando resposta", async () => {
   const html = await (await import("node:fs/promises")).readFile(new URL("../public/index.html", import.meta.url), "utf8");
   assert.match(html, /function videoIntent/);
   assert.match(html, /pendingAction='video'/);
-  assert.match(html, /deadline\(12000/); // streaming com prazo curto
-  assert.match(html, /deadline\(10000/); // fallback tambem
+  assert.match(html, /deadline\(hasPhoto\?45000:12000/); // texto prazo curto, foto visao prazo maior
+  assert.match(html, /deadline\(hasPhoto\?30000:10000/); // fallback tambem
   assert.match(html, /Demorou demais e eu parei para não travar/);
+});
+
+test("planos/admin: catalogo oficial vence banco errado, auth fora do ar vira 401, plano liberado vale ja", async () => {
+  const http = await import("node:http");
+  const clientId = "00000000-0000-4000-8000-000000000003";
+  let currentPlan = "free";
+  const mock = http.createServer((req, res) => {
+    let raw = ""; req.on("data", c => raw += c); req.on("end", () => {
+      res.setHeader("Content-Type", "application/json");
+      const body = raw ? JSON.parse(raw) : {};
+      if (req.url === "/auth/v1/user") {
+        if ((req.headers.authorization || "").includes("quebra-token")) return req.socket.destroy();
+        const admin = (req.headers.authorization || "").includes("admin-token");
+        return res.end(JSON.stringify(admin
+          ? { id: "00000000-0000-4000-8000-000000000009", email: "dono@exemplo.com" }
+          : { id: clientId, email: "cliente@exemplo.com" }));
+      }
+      if (req.url.startsWith("/auth/v1/admin/users"))
+        return res.end(JSON.stringify({ users: [{ id: clientId, email: "cliente@exemplo.com" }] }));
+      if (req.url.startsWith("/rest/v1/plan_catalog")) // banco errado/incompleto/extra
+        return res.end(JSON.stringify([
+          { id: "pro", display_name: "Academy Pro", price_brl_cents: 1, daily_message_limit: 1, model_id: "errado", active: true },
+          { id: "inventado", display_name: "X", price_brl_cents: 999, daily_message_limit: 1, model_id: "x", active: true }]));
+      if (req.url.startsWith("/rest/v1/profiles")) {
+        if (req.method === "PATCH") { currentPlan = body.plan_id; return res.end(JSON.stringify([{ id: clientId, ...body }])); }
+        return res.end(JSON.stringify([{ id: clientId, plan_id: currentPlan }]));
+      }
+      if (req.url.startsWith("/rest/v1/subscriptions")) return res.end("[]");
+      res.end("[]");
+    });
+  });
+  await new Promise(r => mock.listen(0, "127.0.0.1", r));
+  const { proc, base } = await startServer({
+    SUPABASE_URL: `http://127.0.0.1:${mock.address().port}`,
+    ADMIN_EMAILS: "dono@exemplo.com", SUPABASE_SERVICE_ROLE_KEY: "service-teste"
+  });
+  const admin = { "Content-Type": "application/json", Authorization: "Bearer admin-token" };
+  const client = { Authorization: "Bearer client-token" };
+  try {
+    const health = await (await fetch(base + "/api/health")).json();
+    assert.equal(health.adminConfigured, true); assert.equal(health.serviceRoleConfigured, true);
+    assert.equal(health.paymentsEnabled, false); assert.equal(health.manualPix, true);
+    const plans = await (await fetch(base + "/api/plans")).json();
+    assert.deepEqual(plans.plans.map(p => p.id), ["free", "plus", "pro", "ultra"]);
+    assert.deepEqual(plans.plans.map(p => p.price_brl_cents), [0, 2990, 5990, 9990]);
+    assert.deepEqual(plans.plans.map(p => p.model_id),
+      ["nemotron-lightning-free", "gemma-4-26b", "gemma-4-31b", "glm-5-3-ultra"]);
+    // Supabase de auth quebrando a conexao: 401, servidor continua vivo
+    assert.equal((await fetch(base + "/api/me", { headers: { Authorization: "Bearer quebra-token" } })).status, 401);
+    assert.equal((await fetch(base + "/api/admin/overview", { headers: { Authorization: "Bearer quebra-token" } })).status, 401);
+    assert.equal((await fetch(base + "/api/health")).status, 200);
+    // cliente le o plano (entra no cache), admin libera, cliente ve na hora
+    assert.equal((await (await fetch(base + "/api/me", { headers: client })).json()).plan, "free");
+    const ok = await fetch(base + "/api/admin/activate", { method: "POST", headers: admin,
+      body: JSON.stringify({ email: "cliente@exemplo.com", planId: "pro" }) });
+    assert.equal(ok.status, 200);
+    assert.equal((await (await fetch(base + "/api/me", { headers: client })).json()).plan, "pro");
+  } finally { proc.kill(); mock.close(); }
+});
+
+test("midia direta e anexos: imagem sem modelo, limites e extracao real de arquivos", async () => {
+  const { knowledgeReply } = await import("../server/agent.js");
+  const ask = q => knowledgeReply([{ role: "user", content: q }]);
+  assert.match(ask("gere uma imagem de cachorro correndo"), /Imagem de cachorro correndo/);
+  assert.match(ask("cria uma foto de praia"), /Imagem de praia/);
+  assert.match(ask("desenha um gato"), /Desenho de gato/);
+  assert.match(ask("quero uma imagem"), /Qual imagem você quer/);
+  assert.equal(ask("como criar imagem no celular"), null); // pergunta continua no modelo
+  const fs = await import("node:fs/promises");
+  const html = await fs.readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  for (const t of ["function imageIntent", "function mediaSubject", "Lendo sua foto", "Baixar imagem",
+    "Baixar código", "Máximo de 3 anexos", "Arquivo muito grande (máx. 10 MB)", "Foto muito grande (máx. 20 MB)",
+    "Gerando as imagens do vídeo", "setInterval(frame,33)", "tentando de novo"])
+    assert.ok(html.includes(t), t);
+  // Extratores reais (mesmo codigo da pagina) com arquivos gerados de verdade
+  const zlib = await import("node:zlib");
+  const src = html.slice(html.indexOf("async function inflateBytes"), html.indexOf("async function handleFiles"));
+  const fns = new Function(src + "; return {extractPdfText, extractDocxText, extractZipXmlText};")();
+  const fileOf = buf => ({ arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) });
+  const zip = entries => Buffer.concat(entries.flatMap(([name, content]) => {
+    const n = Buffer.from(name), data = zlib.deflateRawSync(Buffer.from(content));
+    const h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(8, 8);
+    h.writeUInt32LE(data.length, 18); h.writeUInt16LE(n.length, 26);
+    return [h, n, data];
+  }));
+  assert.match(await fns.extractDocxText(fileOf(zip([["word/document.xml",
+    "<w:document><w:p><w:r><w:t>Contrato &amp; preco</w:t></w:r></w:p></w:document>"]]))), /Contrato & preco/);
+  const xlsx = zip([["xl/sharedStrings.xml", "<sst><si><t>Produto</t></si></sst>"],
+    ["xl/worksheets/sheet1.xml", "<worksheet><sheetData><row><c><v>42</v></c></row></sheetData></worksheet>"]]);
+  assert.match(await fns.extractZipXmlText(fileOf(xlsx), "xl/sharedStrings"), /Produto/);
+  assert.match(await fns.extractZipXmlText(fileOf(xlsx), "xl/worksheets/"), /42/);
+  const pptx = zip([["ppt/slides/slide2.xml", "<p:sld><a:p><a:r><a:t>Dois</a:t></a:r></a:p></p:sld>"],
+    ["ppt/slides/slide1.xml", "<p:sld><a:p><a:r><a:t>Um</a:t></a:r></a:p></p:sld>"]]);
+  const slides = await fns.extractZipXmlText(fileOf(pptx), "ppt/slides/slide");
+  assert.ok(slides.indexOf("Um") < slides.indexOf("Dois"), slides); // ordem dos slides
+  const stream = zlib.deflateSync(Buffer.from("BT (Ola mundo) Tj <486578> Tj ET", "latin1"));
+  const pdf = Buffer.concat([Buffer.from("%PDF-1.4\nstream\n"), stream, Buffer.from("\nendstream\n%%EOF")]);
+  assert.match(await fns.extractPdfText(fileOf(pdf)), /Ola mundo Hex/);
+  assert.equal(await fns.extractPdfText(fileOf(Buffer.from("%PDF sem texto"))), "");
+  // Limites de anexo no servidor (validacao roda antes do login)
+  const { proc, base } = await startServer();
+  try {
+    const post = body => fetch(base + "/api/chat", { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const img = { name: "f.jpg", dataUrl: "data:image/jpeg;base64," + "A".repeat(1000) };
+    const msg = [{ role: "user", content: "o que tem na foto?" }];
+    let r = await post({ messages: msg, attachments: [img, img, img, img] });
+    assert.equal(r.status, 400); assert.match((await r.json()).error, /máximo 3 imagens/);
+    r = await post({ messages: msg, attachments: [{ name: "x", dataUrl: "data:text/plain;base64,AAAA" }] });
+    assert.equal(r.status, 400); assert.match((await r.json()).error, /Imagem inválida/);
+    r = await post({ messages: msg, attachments: [{ name: "g.jpg", dataUrl: "data:image/jpeg;base64," + "A".repeat(3400001) }] });
+    assert.equal(r.status, 400); assert.match((await r.json()).error, /muito grande/);
+    // 3 fotos grandes (mas validas) passam da validacao: 401 login, nunca 413
+    const big = { name: "f.jpg", dataUrl: "data:image/jpeg;base64," + "A".repeat(2000000) };
+    r = await post({ messages: msg, attachments: [big, big, big] });
+    assert.equal(r.status, 401);
+  } finally { proc.kill(); }
+});
+
+test("texto+velocidade: prazos duros, cache por plano/modelo, editar/regenerar sem duplicar", async () => {
+  const fs = await import("node:fs/promises");
+  const agent = await fs.readFile(new URL("../server/agent.js", import.meta.url), "utf8");
+  const index = await fs.readFile(new URL("../server/index.js", import.meta.url), "utf8");
+  const html = await fs.readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  const { knowledgeReply } = await import("../server/agent.js");
+  assert.match(knowledgeReply([{ role: "user", content: "qual a capital do Paraguai?" }]), /Assunção/);
+  assert.match(agent, /hardTimer/); // corrida aborta mesmo se o create pendurar
+  assert.match(agent, /streaming parou no meio/); // stall no meio nao trava
+  assert.match(agent, /input\.tier \|\| "default"/); // cache nao mistura plano/modelo
+  assert.match(agent, /!input\.regen/); // regenerar nao devolve a mesma resposta do cache
+  assert.match(index, /: conectado/); // heartbeat sai do Preparando
+  assert.match(index, /regen: body\?\.regen === true/);
+  assert.match(html, /const bump=/); // timeout por silencio, nao mata resposta longa
+  assert.match(html, /Resposta interrompida no meio; mantive o que chegou/);
+  assert.match(html, /pendingRegenIdx/); assert.match(html, /pendingEditIdx/);
+  assert.match(html, /Copiar código/); assert.match(html, /execCommand\('copy'\)/);
+});
+
+test("voz nao pendura: STT isolado, prazos duros, fila interrompivel, anti-eco recalibrado", async () => {
+  const fs = await import("node:fs/promises");
+  const html = await fs.readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  const index = await fs.readFile(new URL("../server/index.js", import.meta.url), "utf8");
+  const stt = await fs.readFile(new URL("../server/stt-local.js", import.meta.url), "utf8");
+  const worker = await fs.readFile(new URL("../server/stt-worker.js", import.meta.url), "utf8");
+  // STT em processo filho: OOM mata o filho, nunca o servidor (502 ao vivo 2026-12-29)
+  assert.match(stt, /fork\(workerPath/); assert.match(stt, /stt local timeout/);
+  assert.match(stt, /download incompleto/); assert.match(stt, /STT_LOCAL === "0"/);
+  assert.match(worker, /numThreads: 1/); assert.match(worker, /16000 \* 40/);
+  assert.doesNotMatch(stt, /OfflineRecognizer/); // modelo nunca carrega no processo principal
+  assert.match(stt, /warmStt\(\) \{ await ensureModel/); // warm so baixa, nao carrega
+  // prazos: transcricao, preparo do audio, modelo na chamada
+  assert.match(html, /ctl\.abort\(\),16000/); // nunca fica entendendo sem responder
+  assert.match(html, /compressAudio\(blob\),new Promise/);
+  assert.match(html, /nunca fica em Pensando sem responder/);
+  assert.match(html, /abort com mesmo turno = prazo estourado/);
+  assert.match(index, /format, 12000/); // teto do STT local na rota
+  // fila de fala interrompivel de verdade + nao ouve o proprio eco
+  assert.match(html, /const seq=speechSeq;\s+const job=speechChain/);
+  assert.match(html, /seq!==speechSeq\)return/);
+  assert.match(html, /nunca volta a ouvir com a propria voz tocando/);
+  assert.match(html, /recalibrateBargeIn\(\);callAudio\.play/); // eco medido com a voz tocando
+  assert.doesNotMatch(html, /SpeechRecognition|speechSynthesis/); // sem Google/beep
+  // parseWav real: WAV mono 16k gerado na mao volta com amostras certas
+  const { parseWav } = await import("../server/stt-local.js");
+  const n = 1600, wav = Buffer.alloc(44 + n * 2);
+  wav.write("RIFF", 0); wav.writeUInt32LE(36 + n * 2, 4); wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(16000, 24); wav.writeUInt32LE(32000, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34);
+  wav.write("data", 36); wav.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) wav.writeInt16LE(16384, 44 + i * 2);
+  const parsed = parseWav(wav);
+  assert.equal(parsed.samples.length, n); assert.ok(Math.abs(parsed.samples[0] - 0.5) < 0.01);
+  assert.equal(parseWav(Buffer.alloc(100)), null);
 });

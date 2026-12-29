@@ -363,7 +363,7 @@ async function loadConversation(id){
  const {data,error}=await authClient.from('messages').select('role,content').eq('conversation_id',id).order('created_at',{ascending:true}).limit(200);
  if(error){add('error','Não foi possível abrir esta conversa.');return;}
  currentConversationId=id;history=(data||[]).filter(m=>['user','assistant'].includes(m.role)).map(m=>({role:m.role,content:m.content}));
- chat.innerHTML='';history.forEach(m=>add(m.role,m.content));
+ chat.innerHTML='';history.forEach((m,i)=>add(m.role,m.content,i));
  welcome.classList.add('hidden');cards.classList.add('hidden');plansView.classList.add('hidden');chat.classList.remove('hidden');sidebar.classList.remove('open');
 }
 async function persistMessage(role,content){
@@ -497,12 +497,20 @@ function renderMarkdown(text){
  closeList();if(inCode)html+='<pre><code>'+esc(codeBuf)+'</code></pre>';
  return html||esc(String(text||''));
 }
-function add(role,text){const d=document.createElement('div');d.className='msg '+role;const body=document.createElement('div');body.className='msg-body';let rawText=String(text||'');const paint=()=>{if(role==='assistant')body.innerHTML=renderMarkdown(rawText);else body.textContent=rawText;};paint();d.appendChild(body);
+let pendingEditIdx=null,pendingRegenIdx=null;
+function add(role,text,idx){const d=document.createElement('div');d.dataset.histIdx=String(idx??history.length);d.className='msg '+role;const body=document.createElement('div');body.className='msg-body';let rawText=String(text||'');let codeBtn=null;const paint=()=>{if(role==='assistant')body.innerHTML=renderMarkdown(rawText);else body.textContent=rawText;if(codeBtn)codeBtn.style.display=rawText.includes('```')?'':'none';};paint();d.appendChild(body);
  if(role==='assistant'||role==='user'){const bar=document.createElement('div');bar.className='msg-actions';
   const mk=(label,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;bar.appendChild(b);return b;};
-  mk('Copiar',async()=>{try{await navigator.clipboard.writeText(rawText);toast('Copiado.');}catch(e){toast('Não consegui copiar neste aparelho.');}});
-  if(role==='user')mk('Editar',()=>{input.value=rawText;input.focus();toast('Edite e envie de novo.');});
-  if(role==='assistant'){mk('Regenerar',()=>{const last=[...history].reverse().find(m=>m.role==='user');if(last){input.value=last.content.replace(/\[Arquivo [^\]]+\][\s\S]*/,'').trim();form.requestSubmit();}});
+  const copyText=async(t)=>{try{await navigator.clipboard.writeText(t);toast('Copiado.');}catch(e){const ta=document.createElement('textarea');ta.value=t;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();let ok=false;try{ok=document.execCommand('copy');}catch(e2){}ta.remove();toast(ok?'Copiado.':'Não consegui copiar neste aparelho.');}};
+  const myIdx=()=>{const i=Number(d.dataset.histIdx);return history[i]&&history[i].role===role&&(history[i].content===rawText||history[i].content.startsWith(rawText))?i:null;};
+  mk('Copiar',()=>copyText(rawText));
+  if(role==='user')mk('Editar',()=>{pendingEditIdx=myIdx();input.value=rawText;input.focus();toast('Edite e envie de novo.');});
+  if(role==='assistant'){codeBtn=mk('Baixar código',()=>{const m=rawText.match(/```(\w*)\n([\s\S]*?)(?:```|$)/);if(!m){toast('Nenhum código nesta resposta.');return;}
+    const ext={javascript:'js',js:'js',typescript:'ts',ts:'ts',python:'py',py:'py',html:'html',css:'css',json:'json',java:'java',c:'c',cpp:'cpp',php:'php',sql:'sql',bash:'sh',sh:'sh'}[(m[1]||'').toLowerCase()]||'txt';
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([m[2]],{type:'text/plain'}));a.download='ia-academy-codigo.'+ext;a.click();toast('Código baixado.');});
+   codeBtn.style.display=rawText.includes('```')?'':'none';
+   mk('Copiar código',()=>{const m=rawText.match(/```\w*\n([\s\S]*?)(?:```|$)/);if(m&&m[1].trim())copyText(m[1].replace(/\n$/,''));else toast('Nenhum código nesta resposta.');});
+   mk('Regenerar',()=>{const i=myIdx();if(i!=null&&history[i-1]?.role==='user'){pendingRegenIdx=i;input.value=history[i-1].content.replace(/\[Arquivo [^\]]+\][\s\S]*/,'').trim();form.requestSubmit();return;}const last=[...history].reverse().find(m=>m.role==='user');if(last){input.value=last.content.replace(/\[Arquivo [^\]]+\][\s\S]*/,'').trim();form.requestSubmit();}});
    mk('Boa resposta',()=>sendFeedback('up'));mk('Resposta ruim',()=>sendFeedback('down'));}
   d.appendChild(bar);}
  chat.appendChild(d);chat.scrollTop=chat.scrollHeight;
@@ -675,39 +683,62 @@ let _warmed=0;function warmText(){const n=Date.now();if(n-_warmed<60000)return;_
 fetch('/api/health',{cache:'no-store'}).then(r=>r.json()).then(h=>{if(h.aiConfigured){statusEl.textContent='IA conectada';dot.style.background='#adadad';}else{statusEl.textContent='Servidor online · IA não configurada';dot.style.background='#aaaaaa';add('error','O site está online, mas o serviço de IA ainda precisa de uma chave de provedor configurada no servidor para responder.');}}).catch(()=>{statusEl.textContent='Não foi possível conectar';dot.style.background='#929292';});
 input.addEventListener('input',()=>{input.style.height='auto';input.style.height=Math.min(input.scrollHeight,180)+'px';});
 input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();form.requestSubmit();}});
+function normIntent(text){return String(text||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();}
+function mediaSubject(text,word){
+ const m=String(text||'').trim().match(new RegExp('\\b(?:'+word+')\\b(?:\\s+animado|\\s+animada)?(?:\\s+para mim|\\s+pra mim)?(?:\\s+de|\\s+do|\\s+da|\\s+sobre|\\s+com|\\s+mostrando)\\s+(.+)$','i'));
+ let s=m?m[1]:'';
+ s=s.replace(/\s+(para mim|pra mim|por favor)[.!?]*$/i,'').replace(/[.!?]+$/,'').trim();
+ if(/^(para mim|pra mim|por favor|animado|animada|curto|vertical)$/i.test(s))s='';
+ return s;
+}
 function videoIntent(text){
- const n=String(text||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
- if(!/\bvideo\b/.test(n)||/^(como|o que|qual|por que|roteiro|prompt)\b/.test(n))return null;
+ const n=normIntent(text);
+ if(!/\bvideo\b/.test(n)||/^(como|o que|qual|por que|roteiro|prompt|nao)\b/.test(n))return null;
  if(!/\b(gere|gera|gerar|crie|cria|criar|faca|faz|fazer|monte|monta|montar|produza|produzir|quero|preciso|precisa|manda|mostra)\b/.test(n))return null;
- let subject='';
- const m=n.match(/\bvideo\b(?: animado)?(?: para mim| pra mim)?(?: de| do| da| sobre| com| mostrando) (.+)$/)||n.match(/\bvideo\b (.+)$/);
- if(m)subject=m[1].replace(/^(para mim|pra mim|por favor)\s*/,'').replace(/\s+(para mim|pra mim|por favor)$/,'').trim();
- if(/^(para mim|pra mim|por favor|animado|curto|vertical)$/.test(subject))subject='';
- return {subject};
+ return {subject:mediaSubject(text,'v[ií]deo')};
+}
+/* Pedido de imagem digitado gera direto, sem cair no modelo (que travava
+   em "Preparando resposta..."), igual ao vídeo. Pergunta continua no chat. */
+function imageIntent(text){
+ const n=normIntent(text);
+ if(/^(como|o que|qual|por que|roteiro|prompt|onde|quando|nao|me ensina|ensina)\b/.test(n))return null;
+ if(!/\b(gere|gera|gerar|crie|cria|criar|faca|faz|fazer|monte|monta|montar|produza|produzir|quero|preciso|precisa|manda|mostra|desenha|desenhe|desenhar)\b/.test(n))return null;
+ if(/\b(imagem|foto|desenho|ilustracao|arte)\b/.test(n))
+  return {subject:mediaSubject(text,'imagem|foto|desenho|ilustra[cç][aã]o|arte')};
+ const d=String(text||'').trim().match(/\b(?:desenha|desenhe|desenhar)\s+(?:um|uma|o|a)?\s*(.+?)[.!?]*$/i);
+ if(d&&d[1].trim())return {subject:d[1].trim()};
+ return null;
 }
 form.onsubmit=async e=>{
- e.preventDefault();const rawText=input.value.trim();if(!rawText&&!attachments.length)return;
+ e.preventDefault();if(send.disabled)return;const rawText=input.value.trim();if(!rawText&&!attachments.length)return;
  if(pendingAction){if(!rawText){voiceFallback('Descreva primeiro, depois toque em enviar.');return;}input.value='';input.style.height='auto';runPendingAction(rawText);return;}
  const videoAsk=!attachments.length?videoIntent(rawText):null;
- if(videoAsk){input.value='';input.style.height='auto';welcome.classList.add('hidden');cards.classList.add('hidden');pendingAction='video';
-  if(videoAsk.subject){runPendingAction(videoAsk.subject);}
+ const imageAsk=!attachments.length&&!videoAsk?imageIntent(rawText):null;
+ const mediaAsk=(pendingEditIdx!=null||pendingRegenIdx!=null)?null:(videoAsk?{action:'video',subject:videoAsk.subject}:imageAsk?{action:'image',subject:imageAsk.subject}:null);
+ if(mediaAsk){input.value='';input.style.height='auto';welcome.classList.add('hidden');cards.classList.add('hidden');pendingAction=mediaAsk.action;
+  if(mediaAsk.subject){runPendingAction(mediaAsk.subject);}
   else{add('user',rawText);history.push({role:'user',content:rawText});persistMessage('user',rawText).catch(()=>{});
-   const ask='Claro! Qual vídeo você quer? Me descreve a cena, por exemplo: um cachorro correndo na praia.';add('assistant',ask);history.push({role:'assistant',content:ask});persistMessage('assistant',ask).catch(()=>{});
-   input.placeholder='Descreva o vídeo que você quer…';input.focus();chat.scrollTop=chat.scrollHeight;}
+   const ask=mediaAsk.action==='video'?'Claro! Qual vídeo você quer? Me descreve a cena, por exemplo: um cachorro correndo na praia.':'Claro! Qual imagem você quer? Me descreve, por exemplo: um cachorro correndo na praia.';add('assistant',ask);history.push({role:'assistant',content:ask});persistMessage('assistant',ask).catch(()=>{});
+   input.placeholder=mediaAsk.action==='video'?'Descreva o vídeo que você quer…':'Descreva a imagem que você quer criar…';input.focus();chat.scrollTop=chat.scrollHeight;}
   return;}
+ let reuseUser=false;
+ if(pendingRegenIdx!=null){const ai=pendingRegenIdx;pendingRegenIdx=null;if(history[ai]?.role==='assistant'&&history[ai-1]?.role==='user'){history=history.slice(0,ai);document.querySelectorAll('.msg').forEach(el=>{if(Number(el.dataset.histIdx)>=ai)el.remove();});reuseUser=true;}}
+ if(pendingEditIdx!=null){const ei=pendingEditIdx;pendingEditIdx=null;if(history[ei]?.role==='user'){history=history.slice(0,ei);document.querySelectorAll('.msg').forEach(el=>{if(Number(el.dataset.histIdx)>=ei)el.remove();});}}
  const textFiles=attachments.filter(a=>a.text);
  const text=(rawText||'Analise o anexo, por favor.')+(textFiles.length?'\n\n'+textFiles.map(a=>'[Arquivo '+a.name+']\n'+a.text).join('\n\n'):'');
  const sentAttachments=attachments;attachments=[];renderAttachments();
  welcome.classList.add('hidden');cards.classList.add('hidden');input.value='';input.style.height='auto';
- const userBox=add('user',rawText||'Anexo enviado');
- sentAttachments.filter(a=>a.dataUrl).forEach(a=>{const img=document.createElement('img');img.className='attached';img.src=a.dataUrl;img.alt=a.name;userBox.appendChild(img);});
- history.push({role:'user',content:text.slice(0,12000)});send.disabled=true;persistMessage('user',text).catch(()=>{});const wait=add('assistant','Preparando resposta…');const payload=JSON.stringify({messages:history.slice(-6),projectContext:activeProjectContext,modelId:document.getElementById('modelSelect').value,effort:(effort==='profundo'?'profundo':'rapido'),voice:false,agent:document.getElementById('agentSelect').value,personality:document.getElementById('personalitySelect').value,language:document.getElementById('languageSelect').value,webSearch:document.getElementById('webSearchToggle').checked,memoryEnabled:document.getElementById('memoryToggle').checked,attachments:sentAttachments.filter(a=>a.dataUrl).map(a=>({name:a.name,type:a.type,dataUrl:a.dataUrl}))});
- try{let reply='';const deadline=async(ms,fn)=>{const c=new AbortController();callAbort=c;let timed=false;const t=setTimeout(()=>{timed=true;c.abort();},ms);
-   try{return await fn(c.signal);}catch(e){if(timed){const er=new Error('Demorou demais e eu parei para não travar. Toque em enviar de novo.');er.code='TIMEOUT';throw er;}throw e;}finally{clearTimeout(t);}};
-  try{await deadline(12000,async signal=>{const r=await fetch('/api/chat/stream',{method:'POST',headers:await authHeaders(),body:payload,signal});if(!r.ok||!r.body){const d=await r.json().catch(()=>({}));const er=new Error(d.error||('Erro '+r.status));er.code=d.code;er.newChat=d.newChat;throw er;}const reader=r.body.getReader(),dec=new TextDecoder();let buf='';while(true){const {done,value}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});const parts=buf.split('\n\n');buf=parts.pop();for(const part of parts){if(!part.startsWith('data:'))continue;const data=JSON.parse(part.slice(5));if(data.error){const er=new Error(data.error);er.code=data.code;er.newChat=data.newChat;throw er;}if(data.delta){reply+=data.delta;wait.textContent=reply;chat.scrollTop=chat.scrollHeight;}}}});if(!reply)throw new Error('Resposta vazia');}
-  catch(streamErr){if(reply||streamErr.code==='LIMIT_REACHED'||streamErr.newChat||streamErr.code==='TIMEOUT')throw streamErr;
-   reply=await deadline(10000,async signal=>{const r=await fetch('/api/chat',{method:'POST',headers:await authHeaders(),body:payload,signal});const data=await r.json().catch(()=>({}));if(!r.ok){const er=new Error(data.error||streamErr.message);er.code=data.code;er.newChat=data.newChat;throw er;}return data.reply;});
-   if(!reply)throw new Error('Resposta vazia');wait.textContent=reply;}
+ const userBox=reuseUser?null:add('user',rawText||'Anexo enviado');
+ if(userBox)sentAttachments.filter(a=>a.dataUrl).forEach(a=>{const img=document.createElement('img');img.className='attached';img.src=a.dataUrl;img.alt=a.name;userBox.appendChild(img);});
+ if(!reuseUser){history.push({role:'user',content:text.slice(0,12000)});persistMessage('user',text).catch(()=>{});}send.disabled=true;const hasPhoto=sentAttachments.some(a=>a.dataUrl);const wait=add('assistant',hasPhoto?'Lendo sua foto…':'Preparando resposta…');const payload=JSON.stringify({messages:history.slice(-6),projectContext:activeProjectContext,modelId:document.getElementById('modelSelect').value,effort:(effort==='profundo'?'profundo':'rapido'),voice:false,agent:document.getElementById('agentSelect').value,personality:document.getElementById('personalitySelect').value,language:document.getElementById('languageSelect').value,webSearch:document.getElementById('webSearchToggle').checked,memoryEnabled:document.getElementById('memoryToggle').checked,regen:reuseUser,attachments:sentAttachments.filter(a=>a.dataUrl).map(a=>({name:a.name,type:a.type,dataUrl:a.dataUrl}))});
+ try{let reply='';const deadline=async(ms,fn)=>{const c=new AbortController();callAbort=c;let timed=false;let t=setTimeout(()=>{timed=true;c.abort();},ms);const bump=()=>{clearTimeout(t);t=setTimeout(()=>{timed=true;c.abort();},ms);};
+   try{return await fn(c.signal,bump);}catch(e){if(timed){const er=new Error('Demorou demais e eu parei para não travar. Toque em enviar de novo.');er.code='TIMEOUT';throw er;}throw e;}finally{clearTimeout(t);}};
+  try{await deadline(hasPhoto?45000:12000,async (signal,bump)=>{const r=await fetch('/api/chat/stream',{method:'POST',headers:await authHeaders(),body:payload,signal});if(!r.ok||!r.body){const d=await r.json().catch(()=>({}));const er=new Error(d.error||('Erro '+r.status));er.code=d.code;er.newChat=d.newChat;throw er;}const reader=r.body.getReader(),dec=new TextDecoder();let buf='';while(true){const {done,value}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});const parts=buf.split('\n\n');buf=parts.pop();for(const part of parts){if(!part.startsWith('data:'))continue;const data=JSON.parse(part.slice(5));if(data.error){const er=new Error(data.error);er.code=data.code;er.newChat=data.newChat;throw er;}if(data.delta){bump();reply+=data.delta;wait.textContent=reply;chat.scrollTop=chat.scrollHeight;}}}});if(!reply)throw new Error('Resposta vazia');}
+  catch(streamErr){if(streamErr.code==='LIMIT_REACHED'||streamErr.newChat)throw streamErr;
+   if(reply){toast('Resposta interrompida no meio; mantive o que chegou.');}
+   else{
+   reply=await deadline(hasPhoto?30000:10000,async signal=>{const r=await fetch('/api/chat',{method:'POST',headers:await authHeaders(),body:payload,signal});const data=await r.json().catch(()=>({}));if(!r.ok){const er=new Error(data.error||streamErr.message);er.code=data.code;er.newChat=data.newChat;throw er;}return data.reply;});
+   if(!reply)throw new Error('Resposta vazia');wait.textContent=reply;}}
   history.push({role:'assistant',content:reply});persistMessage('assistant',reply).catch(()=>{});}
  catch(err){if(err.code==='LIMIT_REACHED'||err.newChat||/limite (grátis|diário) atingido/i.test(err.message)){wait.remove();showLimitNewChat(err.message);}else{wait.className='msg error';wait.textContent=err.code==='TIMEOUT'?err.message:'Não foi possível concluir: '+err.message;if(rawText&&!input.value)input.value=rawText;}history.pop();if(/entre na sua conta/i.test(err.message))authGate.classList.remove('hidden');}
  send.disabled=false;input.focus();
@@ -780,14 +811,14 @@ function recordSpeech(onStatus,maxMs=20000,sharedStream=null){
     vadDead=true;heard=true;firstLoud=started;lastLoud=now;
     onStatus?.('Gravando… toque de novo para enviar.');
    }
-   const silenceMs=!firstLoud?700:(lastLoud-firstLoud<2500?650:lastLoud-firstLoud<6000?750:900);
+   const silenceMs=!firstLoud?800:(lastLoud-firstLoud<2500?800:lastLoud-firstLoud<6000?950:1150); /* pausa natural da fala picada nao corta a frase */
    if(!vadDead&&heard&&now-lastLoud>silenceMs)finish();
    else if(!vadDead&&!heard&&now-started>10000)finish();
    else if(now-started>maxMs)finish();
   },40);
   rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
   rec.onstop=()=>{activeStop=null;cleanup();resolve(blobOrNull());};
-  rec.onerror=()=>{activeStop=null;cleanup();const err=new Error('Não consegui gravar. Tente de novo.');err.stage='gravacao';reject(err);};
+  rec.onerror=()=>{if(done)return;done=true;clearInterval(timer);activeStop=null;cleanup();const err=new Error('Não consegui gravar. Tente de novo.');err.stage='gravacao';reject(err);};
   try{rec.start(200);}catch(e){cleanup();const err=new Error('Não consegui começar a gravar. Tente de novo.');err.stage='gravacao';reject(err);return;}
   onStatus?.('Ouvindo você… pode falar.');
  });
@@ -828,12 +859,13 @@ function fixHeard(t){return String(t||'')
  .replace(/\b(mercado\s*pago|mercadopago)\b/gi,'Mercado Pago')
  .replace(/\s+/g,' ').trim();}
 async function transcribeBlob(blob,onRetry){
- blob=await compressAudio(blob);
+ blob=await Promise.race([compressAudio(blob),new Promise(r=>setTimeout(()=>r(blob),6000))]); /* preparar audio tambem tem prazo */
  const dataUrl=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(blob);});
  let r,data;
  for(let attempt=0;attempt<2;attempt++){
   try{
-   r=await fetch('/api/transcribe',{method:'POST',headers:await authHeaders(),body:JSON.stringify({audio:dataUrl})});
+   const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),16000); /* prazo duro: nunca fica entendendo sem responder */
+   try{r=await fetch('/api/transcribe',{method:'POST',headers:await authHeaders(),body:JSON.stringify({audio:dataUrl}),signal:ctl.signal});}finally{clearTimeout(timer);}
    data=await r.json().catch(()=>({}));
    if(r.ok||![502,503].includes(r.status)||attempt)break;
   }catch(e){if(attempt){const err=new Error('Sem conexão para transcrever. Confira a internet e fale de novo.');err.stage='transcricao';throw err;}}
@@ -934,21 +966,23 @@ async function fetchTtsOnce(text){
 async function fetchTts(text){const ck=chosenVoice()+':'+text;
  if(ttsClientCache.has(ck))return ttsClientCache.get(ck);
  if(ttsInflight.has(ck))return ttsInflight.get(ck);
- const job=(async()=>{let blob;try{blob=await fetchTtsOnce(text);}catch(e){await new Promise(r=>setTimeout(r,400));blob=await fetchTtsOnce(text);}
+ const job=(async()=>{let blob;const t0=Date.now();try{blob=await fetchTtsOnce(text);}catch(e){if(Date.now()-t0>4000)throw e;await new Promise(r=>setTimeout(r,400));blob=await fetchTtsOnce(text);} /* timeout nao repete: so dobra a espera */
   if(ttsClientCache.size>40)ttsClientCache.clear();ttsClientCache.set(ck,blob);return blob;})();
  ttsInflight.set(ck,job);
  try{return await job;}finally{ttsInflight.delete(ck);}
 }
 function speakReply(text){
- /* Fila global: nenhuma fala corta a outra, venha do streaming, do teste ou do limite. */
- const job=speechChain.then(()=>speakReplyNow(text)).catch(()=>{});
+ /* Fila global: nenhuma fala corta a outra, venha do streaming, do teste ou do limite.
+    O seq e capturado ao enfileirar: interromper invalida tambem as frases que
+    ainda estavam na fila (antes elas falavam depois da interrupcao). */
+ const seq=speechSeq;
+ const job=speechChain.then(()=>speakReplyNow(text,seq)).catch(()=>{});
  speechChain=job;return job;
 }
-async function speakReplyNow(text){if(!callActive||callMuted)return;
+async function speakReplyNow(text,seq){if(!callActive||callMuted||seq!==speechSeq)return;
  startBargeIn();
  const clean=cleanSpeechText(text);
  if(!clean)return;
- const seq=speechSeq; /* só stopSpeaking/interromper invalida; frase nova não corta a anterior */
  setCallState('speaking','IA falando… toque para interromper');
  const chunks=speechChunks(clean);
  let nextFetch=chunks.length?fetchTts(chunks[0]).catch(()=>null):null;
@@ -969,10 +1003,10 @@ async function speakReplyNow(text){if(!callActive||callMuted)return;
     const watchdog=setTimeout(done,Math.min(30000,Math.max(6000,blob.size/12+3000))); /* 96kbps: tamanho estima a duração; não pendura 30s */
     callAudio.onended=done;
     callAudio.onerror=()=>finish(reject)(new Error('audio erro'));
-    const tryPlay=()=>callAudio.play().then(()=>{if(!voiceFirstAudioDone&&voiceTurnT0){voiceFirstAudioDone=true;reportVoiceEvent('first_audio',Date.now()-voiceTurnT0);}}).catch(err=>{
+    const tryPlay=()=>{recalibrateBargeIn();callAudio.play().then(()=>{if(!voiceFirstAudioDone&&voiceTurnT0){voiceFirstAudioDone=true;reportVoiceEvent('first_audio',Date.now()-voiceTurnT0);}}).catch(err=>{
       if(seq!==speechSeq||callMuted||!callActive){done();return;}
       setTimeout(()=>{if(!settled)callAudio.play().then(()=>{},()=>finish(reject)(err));},250);
-    });
+    });};
     if(callAudio.readyState>=2)tryPlay();else{callAudio.oncanplay=()=>{callAudio.oncanplay=null;tryPlay();};setTimeout(()=>{if(!settled&&callAudio.paused)tryPlay();},1200);}
    });
   }catch(e){if(seq===speechSeq&&callActive&&!callMuted){setCallState('','A voz foi bloqueada. Aumente o volume e toque em Testar voz.');voiceTranscript.textContent=chunks[i];}}
@@ -987,13 +1021,14 @@ function stopBargeIn(){if(bargeStop){const f=bargeStop;bargeStop=null;f();}}
    mede o nivel do ECO da IA nos primeiros instantes e so interrompe se a voz
    da pessoa ficar bem acima desse eco, sustentada. Toque na esfera continua
    interrompendo na hora. Se o aparelho recusar, a chamada segue sem barge-in. */
-let bargeIdleTimer=null;
+let bargeIdleTimer=null;const bargeState={echoSamples:[],calibUntil:0};
+function recalibrateBargeIn(){bargeState.echoSamples=[];bargeState.calibUntil=Date.now()+1100;} /* eco medido com a voz tocando, nao no silencio da busca do TTS */
 async function startBargeIn(){
  if(bargeIdleTimer){clearTimeout(bargeIdleTimer);bargeIdleTimer=null;}
  if(bargeStop)return; /* reaproveita o microfone entre frases: reabrir cortava o audio no Android */
  if(!callActive||callMuted||!canRecord)return;
  let stream=null,ctx=null,timer=null,stopped=false,loudSince=0;
- const started=Date.now(),echoSamples=[];
+ const started=Date.now();bargeState.echoSamples=[];bargeState.calibUntil=started+1100;
  bargeStop=()=>{stopped=true;if(timer)clearInterval(timer);try{stream?.getTracks().forEach(t=>t.stop());}catch(e){}ctx?.close?.().catch(()=>{});};
  try{stream=await getFarMicStream();}catch(e){return;}
  if(stopped||!callActive||callMuted){try{stream.getTracks().forEach(t=>t.stop());}catch(e){}return;}
@@ -1005,8 +1040,8 @@ async function startBargeIn(){
   const data=new Uint8Array(analyser.fftSize);analyser.getByteTimeDomainData(data);
   let sum=0;for(const v of data){const d=(v-128)/128;sum+=d*d;}
   const rms=Math.sqrt(sum/data.length),age=Date.now()-started;
-  if(age<1100){if(age>300)echoSamples.push(rms);return;} /* calibra o eco da propria voz */
-  const echoBase=echoSamples.length?echoSamples.slice().sort((a,b)=>a-b)[Math.floor(echoSamples.length/2)]:0.02;
+  if(Date.now()<bargeState.calibUntil){if(age>300&&!callAudio.paused)bargeState.echoSamples.push(rms);return;} /* calibra o eco da propria voz */
+  const echoBase=bargeState.echoSamples.length?bargeState.echoSamples.slice().sort((a,b)=>a-b)[Math.floor(bargeState.echoSamples.length/2)]:0.02;
   const threshold=Math.max(0.085,echoBase*2.4);
   if(rms>threshold){if(!loudSince)loudSince=Date.now();else if(Date.now()-loudSince>200){reportVoiceEvent('interruption',0);interruptCall();}}
   else loudSince=0;
@@ -1036,27 +1071,38 @@ async function voiceTurn(text){
  };
  try{
   const payload=JSON.stringify({messages:history.slice(-6),projectContext:'',modelId:'auto',effort:'rapido',voice:true});
-  callAbort=new AbortController();const r=await fetch('/api/chat/stream',{method:'POST',headers:await authHeaders(),body:payload,signal:callAbort.signal});
-  if(!r.ok||!r.body)throw new Error(((await r.json().catch(()=>({}))).error)||('Erro '+r.status));
-  const reader=r.body.getReader(),dec=new TextDecoder();let buf='';
-  while(true){const {done,value}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});
-   const parts=buf.split('\n\n');buf=parts.pop();
-   for(const part of parts){if(!part.startsWith('data:'))continue;const data=JSON.parse(part.slice(5));
-    if(data.error){const er=new Error(data.error);er.code=data.code;er.newChat=data.newChat;throw er;}
-    if(data.delta){if(!reply&&voiceTurnT0)reportVoiceEvent('first_token',Date.now()-voiceTurnT0);reply+=data.delta;voiceTranscript.textContent=reply;queueSentences(false);}}}
-  if(!reply){ /* recuperacao: streaming falhou antes de responder, tenta uma vez no chat comum */
-   setCallState('reconnecting','Reconectando…');
-   const r2=await fetch('/api/chat',{method:'POST',headers:await authHeaders(),body:payload});
-   const d2=await r2.json().catch(()=>({}));
-   if(!r2.ok||!d2.reply){const er=new Error(d2.error||'Resposta vazia');er.code=d2.code;er.newChat=d2.newChat;throw er;}
-   reply=d2.reply;voiceTranscript.textContent=reply;queueSentences(false);
+  try{
+   callAbort=new AbortController();
+   let idle=setTimeout(()=>callAbort.abort(),12000); /* prazo: nunca fica em Pensando sem responder */
+   const bump=()=>{clearTimeout(idle);idle=setTimeout(()=>callAbort.abort(),12000);};
+   try{
+    const r=await fetch('/api/chat/stream',{method:'POST',headers:await authHeaders(),body:payload,signal:callAbort.signal});
+    if(!r.ok||!r.body)throw new Error(((await r.json().catch(()=>({}))).error)||('Erro '+r.status));
+    const reader=r.body.getReader(),dec=new TextDecoder();let buf='';
+    while(true){const {done,value}=await reader.read();if(done)break;bump();buf+=dec.decode(value,{stream:true});
+     const parts=buf.split('\n\n');buf=parts.pop();
+     for(const part of parts){if(!part.startsWith('data:'))continue;const data=JSON.parse(part.slice(5));
+      if(data.error){const er=new Error(data.error);er.code=data.code;er.newChat=data.newChat;throw er;}
+      if(data.delta){if(!reply&&voiceTurnT0)reportVoiceEvent('first_token',Date.now()-voiceTurnT0);reply+=data.delta;voiceTranscript.textContent=reply;queueSentences(false);}}}
+   }finally{clearTimeout(idle);}
+  }catch(streamErr){
+   if(turn!==callTurnSeq)throw streamErr; /* interrupcao da pessoa nao vira erro */
+   if(!reply){ /* recuperacao: streaming falhou antes de responder, tenta uma vez no chat comum */
+    setCallState('reconnecting','Reconectando…');
+    callAbort=new AbortController();const t2=setTimeout(()=>callAbort.abort(),10000);
+    let r2,d2;
+    try{r2=await fetch('/api/chat',{method:'POST',headers:await authHeaders(),body:payload,signal:callAbort.signal});d2=await r2.json().catch(()=>({}));}
+    finally{clearTimeout(t2);}
+    if(!r2.ok||!d2.reply){const er=new Error(d2.error||streamErr.message||'Resposta vazia');er.code=d2.code;er.newChat=d2.newChat;throw er;}
+    reply=d2.reply;voiceTranscript.textContent=reply;queueSentences(false);
+   } /* com resposta parcial, fala o que chegou e volta a ouvir */
   }
   queueSentences(true);
   history.push({role:'assistant',content:reply});add('assistant',reply);
   persistMessage('assistant',reply).catch(()=>{});
   voiceTranscript.textContent=reply;
-  await Promise.race([speakQueue,new Promise(r=>setTimeout(r,30000))]);
- }catch(err){if(turn!==callTurnSeq||err.name==='AbortError')return;reportVoiceEvent('error',0);voiceTranscript.textContent='Erro ao responder: '+err.message;setCallState('error','Toque para falar');if(err.code==='LIMIT_REACHED'||err.newChat){history=[];showLimitNewChat(err.message);await speakReply('Limite grátis atingido. Abri um novo chat: perguntas comuns eu respondo, e o modelo volta quando o limite liberar. Pode falar.');}if(!reply)history.pop();}
+  const spoke=await Promise.race([speakQueue.then(()=>true),new Promise(r=>setTimeout(()=>r(false),30000))]);if(!spoke)stopSpeaking(); /* nunca volta a ouvir com a propria voz tocando */
+ }catch(err){if(turn!==callTurnSeq)return; /* abort com mesmo turno = prazo estourado: mostra erro e destrava */reportVoiceEvent('error',0);voiceTranscript.textContent='Erro ao responder: '+err.message;setCallState('error','Toque para falar');if(err.code==='LIMIT_REACHED'||err.newChat){history=[];showLimitNewChat(err.message);await speakReply('Limite grátis atingido. Abri um novo chat: perguntas comuns eu respondo, e o modelo volta quando o limite liberar. Pode falar.');}if(!reply)history.pop();}
  if(turn!==callTurnSeq)return;callAbort=null;stopBargeIn();callBusy=false;
  if(callActive&&!callMuted)listenCall();
  else if(callActive)setCallState('idle','Toque para falar');
@@ -1154,23 +1200,32 @@ async function inflateBytes(bytes,format){
 async function extractPdfText(file){
  const buf=new Uint8Array(await file.arrayBuffer());
  const find=(needle,from)=>{outer:for(let i=from;i<=buf.length-needle.length;i++){for(let j=0;j<needle.length;j++)if(buf[i+j]!==needle.charCodeAt(j))continue outer;return i;}return -1;};
+ const unesc=t=>t.replace(/\\([0-7]{1,3})/g,(_,o)=>String.fromCharCode(parseInt(o,8))).replace(/\\[nr]/g,' ').replace(/\\([()\\])/g,'$1');
+ const unhex=h=>{h=h.replace(/\s+/g,'');if(h.length%2)h+='0';let out='';
+  if(h.slice(0,4).toUpperCase()==='FEFF'){for(let i=4;i+3<h.length+1;i+=4)out+=String.fromCharCode(parseInt(h.slice(i,i+4),16));return out;}
+  for(let i=0;i<h.length;i+=2)out+=String.fromCharCode(parseInt(h.slice(i,i+2),16));return out;};
  let text='',pos=0;
  while(text.length<12000){
-  const si=find('stream',pos);if(si<0)break;
+  let si=find('stream',pos);
+  while(si>2&&buf[si-3]===101&&buf[si-2]===110&&buf[si-1]===100)si=find('stream',si+6); /* nao confundir endstream */
+  if(si<0)break;
   let start=si+6;if(buf[start]===13)start++;if(buf[start]===10)start++;
   const ei=find('endstream',start);if(ei<0)break;
   let end=ei;if(buf[end-1]===10)end--;if(buf[end-1]===13)end--;
   let chunk=new TextDecoder('latin1').decode(buf.slice(start,end));
   try{chunk=new TextDecoder('latin1').decode(await inflateBytes(buf.slice(start,end),'deflate'));}catch(e){}
-  for(const t of chunk.matchAll(/\((?:\\.|[^\\()])*\)\s*Tj/g))text+=t[0].slice(1,t[0].lastIndexOf(')')).replace(/\\([()\\])/g,'$1')+' ';
-  for(const arr of chunk.matchAll(/\[((?:\((?:\\.|[^\\()])*\)|[^\]])*)\]\s*TJ/g))
-   for(const t of arr[1].matchAll(/\((?:\\.|[^\\()])*\)/g))text+=t[0].slice(1,-1).replace(/\\([()\\])/g,'$1');
+  for(const t of chunk.matchAll(/\((?:\\.|[^\\()])*\)\s*Tj/g))text+=unesc(t[0].slice(1,t[0].lastIndexOf(')')))+' ';
+  for(const t of chunk.matchAll(/<([0-9A-Fa-f\s]+)>\s*Tj/g))text+=unhex(t[1])+' ';
+  for(const arr of chunk.matchAll(/\[((?:\((?:\\.|[^\\()])*\)|<[0-9A-Fa-f\s]+>|[^\]])*)\]\s*TJ/g)){
+   for(const t of arr[1].matchAll(/\((?:\\.|[^\\()])*\)/g))text+=unesc(t[0].slice(1,-1));
+   for(const t of arr[1].matchAll(/<([0-9A-Fa-f\s]+)>/g))text+=unhex(t[1]);}
   text+='\n';pos=ei+9;
  }
  return text.replace(/\s+/g,' ').trim().slice(0,12000);
 }
+function decodeXmlEntities(t){return t.replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&#(\d+);/g,(_,d)=>String.fromCharCode(+d)).replace(/&amp;/g,'&');}
 async function extractZipXmlText(file,prefix){
- const buf=new Uint8Array(await file.arrayBuffer());const view=new DataView(buf.buffer,buf.byteOffset,buf.byteLength);let out='';
+ const buf=new Uint8Array(await file.arrayBuffer());const view=new DataView(buf.buffer,buf.byteOffset,buf.byteLength);const parts=[];
  for(let i=0;i<buf.length-30;i++){
   if(view.getUint32(i,true)!==0x04034b50)continue;
   const method=view.getUint16(i+8,true),size=view.getUint32(i+18,true),nlen=view.getUint16(i+26,true),elen=view.getUint16(i+28,true);
@@ -1178,12 +1233,13 @@ async function extractZipXmlText(file,prefix){
   const start=i+30+nlen+elen,data=buf.slice(start,start+size);
   if(name.startsWith(prefix)&&name.endsWith('.xml')){
    const xml=new TextDecoder().decode(method===8?await inflateBytes(data,'deflate-raw'):data);
-   out+=xml.replace(/<\/(a:p|row|si)>/g,'\n').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ')+'\n';
-   if(out.length>12000)break;
+   parts.push([name,decodeXmlEntities(xml.replace(/<\/(a:p|row|si)>/g,'\n').replace(/<[^>]+>/g,' ')).replace(/\s+/g,' ')]);
   }
   i=start+size-1;
  }
- return out.trim().slice(0,12000);
+ const num=n=>{const m=n.match(/(\d+)\.xml$/);return m?+m[1]:0;};
+ parts.sort((a,b)=>num(a[0])-num(b[0]));
+ return parts.map(x=>x[1]).join('\n').trim().slice(0,12000);
 }
 async function extractDocxText(file){
  const buf=new Uint8Array(await file.arrayBuffer());const view=new DataView(buf.buffer,buf.byteOffset,buf.byteLength);
@@ -1194,15 +1250,23 @@ async function extractDocxText(file){
   const start=i+30+nlen+elen,data=buf.slice(start,start+size);
   if(name==='word/document.xml'){
    const xml=new TextDecoder().decode(method===8?await inflateBytes(data,'deflate-raw'):data);
-   return xml.replace(/<w:p[^>]*>/g,'\n').replace(/<[^>]+>/g,'').replace(/\s+/g,' ').trim().slice(0,12000);
+   return decodeXmlEntities(xml.replace(/<w:p[^>]*>/g,'\n').replace(/<[^>]+>/g,'')).replace(/\s+/g,' ').trim().slice(0,12000);
   }
   i=start+size-1;
  }
  return '';
 }
 async function handleFiles(fileList){
- for(const file of [...fileList].slice(0,3-attachments.length)){
-  if(file.type.startsWith('image/')||/\.(jpe?g|png|webp|gif|heic|heif)$/i.test(file.name)){
+ const files=[...fileList];if(!files.length)return;
+ let limitNote='',notice='';
+ if(attachments.length>=3){voiceFallback('Máximo de 3 anexos por mensagem. Remova um anexo para enviar outro.');return;}
+ if(files.length>3-attachments.length)limitNote='Máximo de 3 anexos por mensagem: peguei só os primeiros '+(3-attachments.length)+'.';
+ for(const file of files.slice(0,3-attachments.length)){
+  const isImage=file.type.startsWith('image/')||/\.(jpe?g|png|webp|gif|heic|heif)$/i.test(file.name);
+  if(!file.size){notice='Esse arquivo está vazio.';continue;}
+  if(isImage&&file.size>20*1024*1024){notice='Foto muito grande (máx. 20 MB). Envie uma foto menor.';continue;}
+  if(!isImage&&file.size>10*1024*1024){notice='Arquivo muito grande (máx. 10 MB). Envie um arquivo menor.';continue;}
+  if(isImage){
    try{
     let bmp;
     try{bmp=await createImageBitmap(file);}catch(e){
@@ -1213,32 +1277,33 @@ async function handleFiles(fileList){
     const cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(bmp.width*scale));cv.height=Math.max(1,Math.round(bmp.height*scale));
     cv.getContext('2d').drawImage(bmp,0,0,cv.width,cv.height);
     attachments.push({name:(file.name||'imagem').replace(/\.[^.]+$/,'')+'.jpg',type:'image/jpeg',dataUrl:cv.toDataURL('image/jpeg',0.82)});
-    voiceFallback('Foto pronta. Escreva a pergunta e toque em enviar.');
-   }catch(e){voiceFallback('Não consegui ler essa foto neste aparelho. Tente JPG ou PNG.');}
+    notice=('Foto pronta. Escreva a pergunta e toque em enviar.');
+   }catch(e){notice=('Não consegui ler essa foto neste aparelho. Tente JPG ou PNG.');}
   }else if(file.type==='application/pdf'||/\.pdf$/i.test(file.name)){
    try{const text=await extractPdfText(file);
-    if(text){attachments.push({name:file.name,type:'text/plain',text});voiceFallback('PDF lido. Escreva a pergunta e toque em enviar.');}
-    else voiceFallback('Esse PDF parece ser só imagem escaneada, sem texto. Manda foto da página que eu leio.');
-   }catch(e){voiceFallback('Não consegui ler esse PDF. Tente outro arquivo ou foto da página.');}
+    if(text){attachments.push({name:file.name,type:'text/plain',text});notice=('PDF lido. Escreva a pergunta e toque em enviar.');}
+    else notice=('Esse PDF parece ser só imagem escaneada, sem texto. Manda foto da página que eu leio.');
+   }catch(e){notice=('Não consegui ler esse PDF. Tente outro arquivo ou foto da página.');}
   }else if(/\.docx$/i.test(file.name)){
    try{const text=await extractDocxText(file);
-    if(text){attachments.push({name:file.name,type:'text/plain',text});voiceFallback('Documento lido. Escreva a pergunta e toque em enviar.');}
-    else voiceFallback('Não achei texto nesse documento.');
-   }catch(e){voiceFallback('Não consegui ler esse documento.');}
+    if(text){attachments.push({name:file.name,type:'text/plain',text});notice=('Documento lido. Escreva a pergunta e toque em enviar.');}
+    else notice=('Não achei texto nesse documento.');
+   }catch(e){notice=('Não consegui ler esse documento.');}
   }else if(/\.xlsx$/i.test(file.name)){
-   try{const text=await extractZipXmlText(file,'xl/sharedStrings')||await extractZipXmlText(file,'xl/worksheets/');
-    if(text){attachments.push({name:file.name,type:'text/plain',text});voiceFallback('Planilha lida. Escreva a pergunta e toque em enviar.');}
-    else voiceFallback('Não achei texto nessa planilha.');}catch(e){voiceFallback('Não consegui ler essa planilha.');}
+   try{const text=[await extractZipXmlText(file,'xl/sharedStrings'),await extractZipXmlText(file,'xl/worksheets/')].filter(Boolean).join('\n').slice(0,12000);
+    if(text){attachments.push({name:file.name,type:'text/plain',text});notice=('Planilha lida. Escreva a pergunta e toque em enviar.');}
+    else notice=('Não achei texto nessa planilha.');}catch(e){notice=('Não consegui ler essa planilha.');}
   }else if(/\.pptx$/i.test(file.name)){
    try{const text=await extractZipXmlText(file,'ppt/slides/slide');
-    if(text){attachments.push({name:file.name,type:'text/plain',text});voiceFallback('Apresentação lida. Escreva a pergunta e toque em enviar.');}
-    else voiceFallback('Não achei texto nessa apresentação.');}catch(e){voiceFallback('Não consegui ler essa apresentação.');}
+    if(text){attachments.push({name:file.name,type:'text/plain',text});notice=('Apresentação lida. Escreva a pergunta e toque em enviar.');}
+    else notice=('Não achei texto nessa apresentação.');}catch(e){notice=('Não consegui ler essa apresentação.');}
   }else if(/text|json|csv|markdown|xml|javascript/.test(file.type)||/\.(txt|md|csv|json|log|xml|html|js|py)$/i.test(file.name)){
    const text=(await file.text()).slice(0,12000);
-   attachments.push({name:file.name,type:'text/plain',text});
-   voiceFallback('Arquivo lido. Escreva a pergunta e toque em enviar.');
-  }else voiceFallback('Ainda não leio esse tipo. Use foto, PDF, Word .docx, planilha .xlsx, apresentação .pptx, .txt, .md, .csv ou .json.');
+   if(text.trim()){attachments.push({name:file.name,type:'text/plain',text});notice=('Arquivo lido. Escreva a pergunta e toque em enviar.');}
+   else notice=('Esse arquivo está vazio ou sem texto.');
+  }else notice=('Ainda não leio esse tipo. Use foto, PDF, Word .docx, planilha .xlsx, apresentação .pptx, .txt, .md, .csv ou .json.');
  }
+ if(limitNote||notice)voiceFallback([limitNote,notice].filter(Boolean).join(' '));
  renderAttachments();input.focus();
 }
 document.getElementById('cameraInput').onchange=async e=>{const wasCall=callActive;await handleFiles(e.target.files);e.target.value='';if(wasCall)endCall();};
@@ -1267,18 +1332,26 @@ function runPendingAction(text){
  persistMessage('user',text).catch(()=>{});
  if(action==='image'){
   const box=add('assistant','Criando sua imagem…');
+  let attempt=0;
+  const tryLoad=()=>{attempt++;
   const url='https://image.pollinations.ai/prompt/'+encodeURIComponent(text)+'?width=768&height=768&nologo=true&seed='+Math.floor(Math.random()*999999);
   const img=document.createElement('img');img.className='gen';img.alt=text;img.loading='lazy';
-  img.onload=()=>{box.textContent='Sua imagem está pronta:';box.appendChild(img);
+  const retryOrFail=()=>{if(attempt<2){box.textContent='O serviço grátis de imagem demorou; tentando de novo…';tryLoad();}
+   else{box.className='msg error';box.textContent='O serviço grátis de imagem não respondeu agora. Tente de novo em alguns minutos.';
+    history.push({role:'assistant',content:box.textContent});persistMessage('assistant',box.textContent).catch(()=>{});}};
+  const timer=setTimeout(()=>{img.onload=img.onerror=null;img.src='';retryOrFail();},30000);
+  img.onload=()=>{clearTimeout(timer);box.textContent='Sua imagem está pronta:';box.appendChild(img);
    const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';a.textContent='Abrir / baixar imagem';box.appendChild(document.createElement('br'));box.appendChild(a);
+   fetch(url).then(r=>{if(!r.ok)throw new Error(r.status);return r.blob();}).then(b=>{a.href=URL.createObjectURL(b);a.download='ia-academy-imagem.jpg';a.removeAttribute('target');a.textContent='Baixar imagem';}).catch(()=>{});
    const edits=[['Preto e branco','grayscale(1)'],['Mais brilho','brightness(1.25) contrast(1.05)'],['Mais cor','saturate(1.6)'],['Original','none']];
    edits.forEach(([label,filter])=>{const b=document.createElement('button');b.type='button';b.textContent='Editar: '+label;b.style.margin='8px 6px 0 0';
     b.onclick=()=>{img.style.filter=filter;toast('Filtro aplicado. Toque em Abrir / baixar para salvar a original.');};box.appendChild(b);});
    const variation=document.createElement('button');variation.type='button';variation.textContent='Criar variação';variation.style.margin='8px 6px 0 0';
    variation.onclick=()=>{pendingAction='image';runPendingAction(text+', variation, different angle');};box.appendChild(variation);
    history.push({role:'assistant',content:'Imagem criada: '+text});persistMessage('assistant','Imagem criada: '+text).catch(()=>{});};
-  img.onerror=()=>{box.className='msg error';box.textContent='O serviço grátis de imagem não respondeu agora. Tente de novo em alguns minutos.';};
-  img.src=url;
+  img.onerror=()=>{clearTimeout(timer);retryOrFail();};
+  img.src=url;};
+  tryLoad();
  }else{
   makeAnimatedVideo(text);
  }
@@ -1286,31 +1359,32 @@ function runPendingAction(text){
 /* Vídeo animado real no aparelho: imagem gerada + zoom suave gravado em WebM.
    Vídeo de IA (texto->vídeo) é pago nos provedores; isto é honesto e grátis. */
 async function makeAnimatedVideo(text){
- const box=add('assistant','Criando seu vídeo animado… 0%');
+ const box=add('assistant','Gerando as imagens do vídeo… pode levar alguns segundos.');
  const fail=msg=>{box.className='msg error';box.textContent=msg;
   history.push({role:'assistant',content:msg});persistMessage('assistant',msg).catch(()=>{});};
  if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream)
   return fail('Este aparelho/navegador não grava vídeo aqui. Sua ideia ficou salva: "'+text+'". Peça "monta o roteiro" que eu preparo o roteiro e o prompt.');
  const loadImg=async(seed,suffix)=>{for(let a=0;a<2;a++){try{const url='https://image.pollinations.ai/prompt/'+encodeURIComponent(text+suffix)+'?width=720&height=1280&nologo=true&seed='+seed;
   const img=new Image();img.crossOrigin='anonymous';
-  await Promise.race([new Promise((res,rej)=>{img.onload=res;img.onerror=rej;img.src=url;}),new Promise((_,rej)=>setTimeout(rej,25000))]);return img;}catch(e){}}return null;};
+  await Promise.race([new Promise((res,rej)=>{img.onload=res;img.onerror=rej;img.src=url;}),new Promise((_,rej)=>setTimeout(rej,14000))]);return img;}catch(e){}}return null;};
  try{
   const seed=Math.floor(Math.random()*999999);
   const imgs=(await Promise.all([loadImg(seed,', cinematic vertical scene'),loadImg(seed+7,', different camera angle, cinematic vertical scene')])).filter(Boolean);
   const cv=document.createElement('canvas');cv.width=720;cv.height=1280;
   const ctx=cv.getContext('2d');
   const stream=cv.captureStream(30);
-  const mime=['video/webm;codecs=vp9','video/webm','video/mp4'].find(m=>{try{return MediaRecorder.isTypeSupported(m);}catch(e){return false;}})||'';
+  const mime=['video/mp4','video/webm;codecs=vp9','video/webm'].find(m=>{try{return MediaRecorder.isTypeSupported(m);}catch(e){return false;}})||'';
   const rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:3500000}:undefined);
   const chunks=[];rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
-  const done=new Promise(res=>rec.onstop=res);
+  const done=new Promise((res,rej)=>{rec.onstop=res;rec.onerror=()=>rej(new Error('recorder'));});
   const drawCover=(img,zoom,pan)=>{const s=Math.max(cv.width/img.width,cv.height/img.height)*zoom,w=img.width*s,hh=img.height*s;
    ctx.drawImage(img,(cv.width-w)/2+pan,(cv.height-hh)/2,w,hh);};
   const wrap=(t,max)=>{const words=t.split(/\s+/),lines=[];let line='';for(const w of words){if((line+' '+w).trim().length>max){lines.push(line);line=w;}else line=(line+' '+w).trim();}if(line)lines.push(line);return lines.slice(0,4);};
   rec.start(200);
   const t0=performance.now(),dur=6000;
   await new Promise(res=>{
-   const frame=now=>{
+   const frame=()=>{
+    const now=performance.now();
     const t=Math.min(1,(now-t0)/dur);
     if(box.firstChild)box.firstChild.textContent='Criando seu vídeo animado… '+Math.round(t*100)+'%';
     const g=ctx.createLinearGradient(0,0,0,cv.height);g.addColorStop(0,'#1a1a2e');g.addColorStop(1,'#000');
@@ -1326,16 +1400,17 @@ async function makeAnimatedVideo(text){
     ctx.fillStyle='rgba(255,255,255,'+fade+')';ctx.font='700 44px system-ui,sans-serif';ctx.textAlign='center';
     wrap(text,24).forEach((line,i)=>ctx.fillText(line,cv.width/2,cv.height-240+i*56));
     ctx.font='600 30px system-ui,sans-serif';ctx.fillText('IA Academy AI',cv.width/2,cv.height-40);
-    if(t<1)requestAnimationFrame(frame);else res();
+    if(t>=1){clearInterval(iv);res();}
    };
-   requestAnimationFrame(frame);
+   const iv=setInterval(frame,33);frame();
+   setTimeout(()=>{clearInterval(iv);res();},dur+3000);
   });
   rec.stop();await done;
   const type=mime.includes('mp4')?'video/mp4':'video/webm';
   const blob=new Blob(chunks,{type});
   if(!blob.size)throw new Error('vazio');
   const vurl=URL.createObjectURL(blob);
-  box.textContent='Seu vídeo animado está pronto: vertical 9:16, 6 segundos, com movimento e legenda. Vídeo de IA completo ainda é pago nos provedores, então fiz este animado grátis da sua ideia:';
+  box.textContent='Seu vídeo animado está pronto: vertical 9:16, 6 segundos, com movimento e legenda.'+(imgs.length?'':' O serviço grátis de imagem não respondeu, então fiz com fundo animado e sua legenda.')+' Vídeo de IA completo ainda é pago nos provedores, então fiz este animado grátis da sua ideia:';
   const v=document.createElement('video');v.className='gen';v.src=vurl;v.controls=true;v.playsInline=true;v.loop=true;
   box.appendChild(v);
   const a=document.createElement('a');a.href=vurl;a.download='ia-academy-video.'+(type==='video/mp4'?'mp4':'webm');a.textContent='Baixar vídeo';

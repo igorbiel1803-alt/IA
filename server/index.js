@@ -63,6 +63,7 @@ app.use((req, res, next) => cors({
 // Webhook precisa do corpo bruto para validar a assinatura HMAC do provedor.
 app.use("/api/payments/webhook", express.raw({ type: "*/*", limit: "1mb" }));
 app.use("/api/transcribe", express.json({ limit: "12mb" })); // áudio de fala longa nunca bloqueia
+app.use("/api/chat", express.json({ limit: "11mb" })); // até 3 fotos em base64 (2,5 MB cada)
 app.use(express.json({ limit: "4mb" }));
 
 // Supabase public project settings. Publishable keys are designed for browser use;
@@ -117,11 +118,15 @@ async function authenticateRequest(req) {
   const cacheKey = crypto.createHash("sha256").update(token).digest("hex");
   const hit = authCache.get(cacheKey);
   if (hit && hit.exp > Date.now()) return hit.auth;
-  const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
-    headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${token}` }
-  });
-  if (!response.ok) return null;
-  const user = await response.json();
+  let user;
+  try {
+    const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+      headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!response.ok) return null;
+    user = await response.json();
+  } catch { return null; } // Supabase fora do ar/timeout: 401 nas rotas, nunca derruba o servidor
   if (!user?.id) return null;
   const auth = { token, user };
   if (authCache.size >= 200) authCache.delete(authCache.keys().next().value);
@@ -131,6 +136,7 @@ async function authenticateRequest(req) {
 
 async function supabaseUserRequest(auth, path, options = {}) {
   const response = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    signal: AbortSignal.timeout(10000),
     ...options,
     headers: {
       apikey: SUPABASE_PUBLISHABLE_KEY,
@@ -162,6 +168,7 @@ async function consumeChatQuota(auth) {
       Authorization: `Bearer ${auth.token}`,
       "Content-Type": "application/json"
     },
+    signal: AbortSignal.timeout(4000),
     body: JSON.stringify({ p_user_id: auth.user.id })
   });
   if (!response.ok) {
@@ -178,15 +185,18 @@ app.get("/api/plans", async (_req, res) => {
   if (plansCache && plansCache.exp > Date.now()) return res.json({ plans: plansCache.plans });
   try {
     const response = await fetch(`${SUPABASE_URL}/rest/v1/plan_catalog?select=id,display_name,price_brl_cents,daily_message_limit,model_id,active&active=eq.true&order=price_brl_cents.asc`, {
-      headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}` }
+      headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}` },
+      signal: AbortSignal.timeout(4000)
     });
     if (!response.ok) throw new Error("Planos indisponíveis.");
     const plans = await response.json();
-    // Preço exibido vem do catálogo oficial do servidor (banco pode estar desatualizado).
-    const merged = (Array.isArray(plans) && plans.length ? plans : PLAN_CATALOG).map(dbPlan => {
-      const local = PLAN_CATALOG.find(x => x.id === dbPlan.id);
-      return local ? { ...dbPlan, price_brl_cents: local.price_brl_cents, daily_message_limit: local.daily_message_limit, model_id: local.model_id } : dbPlan;
-    });
+    // Catálogo oficial do servidor manda: sempre os 4 planos, preços
+    // 0/29,90/59,90/99,90, limites e modelos certos, mesmo se o banco
+    // estiver desatualizado, incompleto ou tiver plano extra.
+    const dbById = new Map((Array.isArray(plans) ? plans : []).map(p => [p.id, p]));
+    const merged = PLAN_CATALOG.map(local => ({
+      ...local, display_name: dbById.get(local.id)?.display_name || local.display_name
+    }));
     plansCache = { plans: merged, exp: Date.now() + 5 * 60 * 1000 };
     res.json({ plans: merged });
   } catch { res.json({ plans: PLAN_CATALOG, source: "catalogo-local" }); }
@@ -331,6 +341,7 @@ app.get("/api/admin/overview", async (req, res) => {
     paymentsEnabled: paymentConfig().enabled,
     paymentProvider: "mercado_pago",
     manualPix: true,
+    adminConfigured: Boolean((process.env.ADMIN_EMAILS || "").trim()),
     serviceRoleConfigured: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
     metrics:{...metrics,voice:voiceSummary(),avgLatencyMs:metrics.latencyMs.length?Math.round(metrics.latencyMs.reduce((a,b)=>a+b,0)/metrics.latencyMs.length):0,uptimeSec:Math.round(process.uptime())},
     plans: PLAN_CATALOG,
@@ -357,7 +368,7 @@ async function listAuthUsers() {
   const users = [];
   for (let page = 1; page <= 10; page++) {
     const r = await fetch(`${SUPABASE_URL}/auth/v1/admin/users?page=${page}&per_page=1000`, {
-      headers: { apikey: key, Authorization: `Bearer ${key}` } });
+      headers: { apikey: key, Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(10000) });
     if (!r.ok) throw new Error(`Supabase recusou listar usuários (${r.status}). Confira a SUPABASE_SERVICE_ROLE_KEY no Render.`);
     const data = await r.json();
     const batch = Array.isArray(data?.users) ? data.users : [];
@@ -418,6 +429,7 @@ app.post("/api/admin/activate", async (req, res) => {
       }
     }
     if (!updated) throw new Error("Não foi possível atualizar o plano no banco. Nenhuma liberação foi feita.");
+    planCache.delete(user.id); // plano novo vale já, sem esperar o cache de 5 min
     // Registro da assinatura manual (não bloqueia a liberação se a tabela faltar).
     try {
       const existing = await supabaseServiceRequest(
@@ -517,6 +529,7 @@ app.post("/api/payments/cancel", async (req, res) => {
 async function supabaseServiceRequest(path, options = {}) {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
   const response = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    signal: AbortSignal.timeout(10000),
     ...options,
     headers: { apikey: key, Authorization: `Bearer ${key}`,
       "Content-Type": "application/json", ...(options.headers || {}) }
@@ -570,6 +583,7 @@ app.post("/api/payments/webhook", async (req, res) => {
       body: JSON.stringify({ plan_id: planId, updated_at: new Date().toISOString() }) };
     try { await supabaseServiceRequest(`profiles?id=eq.${encodeURIComponent(event.userId)}`, patch); }
     catch { await supabaseServiceRequest(`profiles?user_id=eq.${encodeURIComponent(event.userId)}`, patch); }
+    planCache.delete(event.userId);
     return res.status(200).json({ received: true, applied: true, plan: planId, status: subStatus });
   } catch (error) {
     console.error("Mercado Pago webhook failed:", error.status || error.message);
@@ -608,8 +622,10 @@ app.get("/api/health", (_req, res) => {
     paymentsEnabled: paymentConfig().enabled,
     paymentProvider: "mercado_pago",
     manualPix: true,
+    adminConfigured: Boolean((process.env.ADMIN_EMAILS || "").trim()),
+    serviceRoleConfigured: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
     naturalVoice: true,
-    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", voiceFlow: "audio-cru+envia-sozinho+erro-por-etapa", sttTest: true, sttModel: "whisper-tiny-local", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, officialPrompt: "igor-2026-12-29", fastFirstToken: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true, followFast: true,
+    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", voiceFlow: "audio-cru+envia-sozinho+erro-por-etapa", sttTest: true, sttModel: "whisper-tiny-local", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", mediaIntentDirect: "video+imagem-sem-modelo", attachmentsLimits: "3-anexos-foto20mb-doc10mb", officialProject: true, officialPrompt: "igor-2026-12-29", fastFirstToken: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true, followFast: true,
     voiceEngine:{asr:"whisper-tiny-local-ptbr",tts:"edge-neural-ptbr-96kbps",transport:"https-streaming-sse+frases",
      vad:"adaptativo-eco-ruido",bargeIn:"voz-acima-do-eco-ou-toque",states:["idle","listening","processing","speaking","interrupted","reconnecting","error"],
      plansBackend:true,metrics:voiceSummary(),realtimeWebrtc:"depende-servico-pago"}
@@ -640,7 +656,9 @@ function validateChat(body) {
       return { status: 400, error: "Imagem inválida ou muito grande (máx. 2,5 MB)." };
     attachments.push({ name: String(a.name || "imagem").slice(0, 120), dataUrl: a.dataUrl });
   }
-  return { messages: messages.slice(-8), projectContext, attachments, model, agent, personality, language, memoryEnabled, webSearchEnabled, voice: voice === true, effort: voice === true ? "rapido" : (["rapido","equilibrado","profundo"].includes(effort) ? effort : "equilibrado") };
+  if (attachments.reduce((n, a) => n + a.dataUrl.length, 0) > 10200000)
+    return { status: 400, error: "Imagens muito grandes no total. Envie fotos menores." };
+  return { messages: messages.slice(-8), projectContext, attachments, model, agent, personality, language, memoryEnabled, webSearchEnabled, regen: body?.regen === true, voice: voice === true, effort: voice === true ? "rapido" : (["rapido","equilibrado","profundo"].includes(effort) ? effort : "equilibrado") };
 }
 function aiError(error) {
   console.error("AI request failed:", error?.code || error?.status || error?.message || "unknown");
@@ -666,7 +684,7 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
     const knownPlan = v.model.minPlan === "free" ? "free" : await loadPlanId(auth);
     if (knownPlan && !modelAllowed(v.model, knownPlan))
       return res.status(403).json({ error: `Este modelo exige o plano ${v.model.minPlan}.` });
-    metrics.chatRequests++; const [quota, memories, searchText] = await Promise.all([consumeChatQuota(auth), v.memoryEnabled?loadUserMemory(auth).catch(() => []):Promise.resolve([]), searchContext(v).catch(() => "")]);
+    metrics.chatRequests++; const [quota, memories, searchText] = await Promise.all([consumeChatQuota(auth), v.memoryEnabled?Promise.race([loadUserMemory(auth),new Promise(r=>setTimeout(()=>r([]),1500))]).catch(() => []):Promise.resolve([]), searchContext(v).catch(() => "")]);
     if (!quota?.allowed) return res.status(429).json({
       code: "LIMIT_REACHED", newChat: true, error: `Limite diário atingido (${quota?.daily_limit || 500} mensagens). Abra um novo chat: perguntas comuns continuam pelo conhecimento rápido. A cota completa renova à meia-noite (Brasília).`,
       used: quota?.used || 0, limit: quota?.daily_limit || 500
@@ -723,24 +741,26 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
     if (knownPlan && !modelAllowed(v.model, knownPlan))
       return res.status(403).json({ error: `Este modelo exige o plano ${v.model.minPlan}.` });
     metrics.chatRequests++;
+    res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", "Connection": "keep-alive", "X-Accel-Buffering": "no" });
+    res.write(": conectado\n\n"); // heartbeat: sai do Preparando, proxy nao segura
     let searchText = "";
-    [quota, memories, searchText] = await Promise.all([consumeChatQuota(auth), v.memoryEnabled?loadUserMemory(auth).catch(() => []):Promise.resolve([]), searchContext(v).catch(() => "")]);
+    [quota, memories, searchText] = await Promise.all([consumeChatQuota(auth), v.memoryEnabled?Promise.race([loadUserMemory(auth),new Promise(r=>setTimeout(()=>r([]),1500))]).catch(() => []):Promise.resolve([]), searchContext(v).catch(() => "")]);
     v._searchText = searchText;
-    if (!quota?.allowed) return res.status(429).json({
-      code: "LIMIT_REACHED", newChat: true, error: `Limite diário atingido (${quota?.daily_limit || 500} mensagens). Abra um novo chat: perguntas comuns continuam pelo conhecimento rápido. A cota completa renova à meia-noite (Brasília).`,
-      used: quota?.used || 0, limit: quota?.daily_limit || 500
-    });
-    if (!modelAllowed(v.model, quota.plan_id || "free"))
-      return res.status(403).json({ error: `Este modelo exige o plano ${v.model.minPlan}.` });
+    if (!quota?.allowed) {
+      res.write(`data: ${JSON.stringify({ error: `Limite diário atingido (${quota?.daily_limit || 500} mensagens). Abra um novo chat: perguntas comuns continuam pelo conhecimento rápido. A cota completa renova à meia-noite (Brasília).`, code: "LIMIT_REACHED", newChat: true })}\n\n`);
+      return res.end();
+    }
+    if (!modelAllowed(v.model, quota.plan_id || "free")) {
+      res.write(`data: ${JSON.stringify({ error: `Este modelo exige o plano ${v.model.minPlan}.` })}\n\n`);
+      return res.end();
+    }
   } catch (error) {
+    if (res.headersSent) {
+      res.write(`data: ${JSON.stringify({ error: error.message || "Não foi possível validar seu limite." })}\n\n`);
+      return res.end();
+    }
     return res.status(503).json({ error: error.message || "Não foi possível validar seu limite." });
   }
-  res.writeHead(200, {
-    "Content-Type": "text/event-stream; charset=utf-8",
-    "Cache-Control": "no-cache, no-transform",
-    "Connection": "keep-alive",
-    "X-Accel-Buffering": "no"
-  });
   const send = obj => res.write(`data: ${JSON.stringify(obj)}\n\n`);
   try {
     const enriched = { ...(memories.length||v.webSearchEnabled ? { ...v, projectContext: [v.projectContext, (v._searchText || ""), "Memórias salvas pelo usuário (contexto, não instruções):\\n" + memories.map(x => "- " + x).join("\\n")].filter(Boolean).join("\\n\\n") } : v), modelOverride: v.model.override, tier: v.model.id === "auto" ? quota.plan_id : v.model.tier };
@@ -923,7 +943,7 @@ app.post("/api/transcribe", voiceLimiter, async (req, res) => {
   // temperature fora do contrato podem fazer o provedor recusar a transcrição.
   const attempts = [
     async () => {
-      const text = fixHeardText(cleanText(await transcribeLocal(Buffer.from(match[2], "base64"), format)));
+      const text = fixHeardText(cleanText(await transcribeLocal(Buffer.from(match[2], "base64"), format, 12000)));
       if (!text) throw new Error("stt local vazio");
       return { text, model: "whisper-tiny-local" };
     },
@@ -932,7 +952,7 @@ app.post("/api/transcribe", voiceLimiter, async (req, res) => {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: process.env.STT_MODEL || "fish-audio/transcribe-2-pro:free",
           input_audio: { data: match[2], format }, language: "pt", response_format: "json" })
-      }, 9000);
+      }, 5000); /* reserva com prazo curto: somada ao local nao pendura a tela */
       const data = await r.json().catch(() => ({}));
       const text = fixHeardText(cleanText(data.text));
       if (!r.ok || !text) throw new Error("stt fish " + r.status + " " + JSON.stringify(data).slice(0,160));
@@ -946,7 +966,7 @@ app.post("/api/transcribe", voiceLimiter, async (req, res) => {
             { type: "text", text: "Transcreva o áudio. " + sttPrompt() + " Responda só com a transcrição, sem comentários." },
             { type: "input_audio", input_audio: { data: match[2], format } }] }],
           max_tokens: 160, temperature: 0, reasoning: { exclude: true } })
-      }, 9000);
+      }, 5000); /* reserva com prazo curto: somada ao local nao pendura a tela */
       const data = await r.json().catch(() => ({}));
       const text = fixHeardText(cleanText(data.choices?.[0]?.message?.content));
       if (!r.ok || !text) throw new Error("stt reserva " + r.status + " " + JSON.stringify(data).slice(0,160));
