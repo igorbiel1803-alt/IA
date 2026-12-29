@@ -935,9 +935,21 @@ app.get("/api/transcribe/test", voiceLimiter, async (_req, res) => {
     }, 12000);
     const data = await r.json().catch(() => ({}));
     const text = fixHeardText(String(data.text || "").replace(/<\|speaker:\d+\|>/g, " ").replace(/\s+/g, " ").trim());
-    if (!r.ok || !text) return res.status(503).json({ ok: false, expected, status: r.status,
-      error: String(data?.error?.message || data?.error || "Transcrição vazia").slice(0, 180), ms: Date.now() - started });
-    return res.json({ ok: true, expected, text, model: "fish-audio/transcribe-2-pro:free", ms: Date.now() - started });
+    if (r.ok && text) return res.json({ ok: true, expected, text, model: "fish-audio/transcribe-2-pro:free", ms: Date.now() - started });
+    const fishError = String(data?.error?.message || data?.error || "Transcrição vazia").slice(0, 180);
+    const r2 = await openRouterAudio("/chat/completions", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+        messages: [{ role: "user", content: [
+          { type: "text", text: "Transcreva o áudio em português. Responda só com a transcrição." },
+          { type: "input_audio", input_audio: { data: audio.buf.toString("base64"), format: "mp3" } }] }],
+        max_tokens: 160, temperature: 0, reasoning: { exclude: true } })
+    }, 30000);
+    const data2 = await r2.json().catch(() => ({}));
+    const text2 = fixHeardText(String(data2.choices?.[0]?.message?.content || "").replace(/\s+/g, " ").trim());
+    if (!r2.ok || !text2) return res.status(503).json({ ok: false, expected, status: r.status, fishError,
+      omniStatus: r2.status, error: String(data2?.error?.message || data2?.error || "Transcrição vazia").slice(0, 180), ms: Date.now() - started });
+    return res.json({ ok: true, expected, text: text2, model: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", fishError, ms: Date.now() - started });
   } catch (e) {
     return res.status(503).json({ ok: false, expected, error: String(e?.message || e).slice(0, 180), ms: Date.now() - started });
   }
