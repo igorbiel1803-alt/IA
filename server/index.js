@@ -599,7 +599,7 @@ app.get("/api/health", (_req, res) => {
     paymentProvider: "mercado_pago",
     manualPix: true,
     naturalVoice: true,
-    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "pausas-naturais-rate-0.96", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true
+    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-6s", officialProject: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true
   });
 });
 
@@ -744,6 +744,7 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
 // Voz natural: SOMENTE Edge TTS na voz escolhida (Francisca padrão).
 // Sem corrida Fish/HeyGen: quem vencia mudava o timbre e soava artificial.
 const ttsCache = new Map();
+const ttsInflight = new Map();
 const voiceLimiter = rateLimit({
   windowMs: 60 * 1000, limit: 40, standardHeaders: "draft-7", legacyHeaders: false,
   message: { error: "Muitas falas em pouco tempo. Aguarde um minuto." }
@@ -781,7 +782,7 @@ async function edgeOnce(text, voice, natural) {
   const tts = new MsEdgeTTS({ connectionTimeoutMs: 3000, synthesisTimeoutMs: 9000 });
   const voiceName = EDGE_VOICES[voice];
   await tts.setMetadata(voiceName,
-    OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+    OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
   const { audioStream } = natural
     ? tts.toStream(naturalSsml(text), EDGE_PROSODY[voice])
     : tts.toStream(String(text || "").replace(/\s+/g, " ").trim());
@@ -808,9 +809,15 @@ async function synthesizeTts(text, voice = "francisca") {
   voice = validVoice(voice);
   const clean = String(text || "").replace(/\s+/g, " ").trim();
   // Cache por voz + frase (versão da prosódia no nome: mudou a voz, não reaproveita áudio velho).
-  const cacheKey = crypto.createHash("sha256").update("edge-natural-v3-fast:" + voice + ":" + clean).digest("hex");
+  const cacheKey = crypto.createHash("sha256").update("edge-natural-v4-96k:" + voice + ":" + clean).digest("hex");
   const cached = ttsCache.get(cacheKey);
   if (cached && Date.now() - cached.at < 60 * 60 * 1000) return cached;
+  if (ttsInflight.has(cacheKey)) return ttsInflight.get(cacheKey);
+  const job = synthesizeTtsOnce(clean, voice, cacheKey);
+  ttsInflight.set(cacheKey, job);
+  try { return await job; } finally { ttsInflight.delete(cacheKey); }
+}
+async function synthesizeTtsOnce(clean, voice, cacheKey) {
   // Só a voz Edge escolhida. Se falhar, tenta de novo NA MESMA voz — nunca
   // troca pra Fish/HeyGen/Google, que era o que deixava a voz artificial.
   let winner;

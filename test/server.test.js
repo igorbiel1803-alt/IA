@@ -426,7 +426,7 @@ test("voz natural sem Google e microfone sem beep", async () => {
       assert.equal(r.status, 401, route);
     }
     const html = await (await fetch(base + "/")).text();
-    for (const trecho of ["recordSpeech", "MediaRecorder", "getUserMedia", "/api/transcribe", "/api/tts", "sem beep", "nunca usa a voz do Google"])
+    for (const trecho of ["recordSpeech", "MediaRecorder", "getUserMedia", "/api/transcribe", "/api/tts", "sem beep", "speechChain"])
       assert.ok(html.includes(trecho), trecho);
     assert.doesNotMatch(html, /dictation=new SpeechRec/);
     assert.doesNotMatch(html, /callRec=new SpeechRec/);
@@ -452,11 +452,11 @@ test("ligação rápida: STT JSON, TTS paralelo, fala por frase em streaming", a
   assert.ok(html.includes("compressAudio"), "comprime áudio grande");
   assert.ok(index.includes('"/api/transcribe", express.json({ limit: "12mb" })'), "limite áudio 12mb");
   // Correcoes voz nao sai / nao entende (2026-12-28 madrugada)
-  for (const trecho of ["pt-BR-FranciscaNeural", "edgeTts", "edge-tts-only", "naturalSsml", "EDGE_PROSODY", "pregenerateGreetings", "edge-natural-v3-fast:"])
+  for (const trecho of ["pt-BR-FranciscaNeural", "edgeTts", "edge-tts-only", "naturalSsml", "EDGE_PROSODY", "pregenerateGreetings", "edge-natural-v4-96k:"])
     assert.ok(index.includes(trecho), trecho);
   assert.doesNotMatch(index, /fish-audio\/s3-pro|heygen-voice/); // sem corrida de vozes: só Edge escolhida
   assert.doesNotMatch(index, /speed: 1\.05/);
-  for (const trecho of ["WAV 16k sempre", "transcribeBlob", "noiseFloor*2.4", "ctl.abort(),9000"])
+  for (const trecho of ["WAV 16k sempre", "transcribeBlob", "noiseFloor*2.4", "ctl.abort(),12000"])
     assert.ok(html.includes(trecho), trecho);
 });
 
@@ -473,7 +473,7 @@ test("chamada tela cheia esfera, toque falar, camera/mudo/X, interrupcao barge-i
     assert.ok(index.includes("Promise.any(attempts.map"), "STT em corrida paralela");
     assert.ok(index.includes("quotaPromise"), "voz cota em paralelo");
     // Voz nao sai (2026-12-28): garantia de fala
-    for (const trecho of ["voiceTest","Testar voz","unlockVoice","sem barge-in automatico","espera a voz natural personalizada","A voz natural foi bloqueada","voiceSelect","callAudio.volume=1"])
+    for (const trecho of ["voiceTest","Testar voz","unlockVoice","speechChain","A voz foi bloqueada","voiceSelect","callAudio.volume=1"])
       assert.ok(html.includes(trecho), trecho);
     assert.doesNotMatch(html, /setCallState\('speaking'[^;]*startBargeIn/);
     for (const trecho of ["/api/tts/test","synthesizeTts","edge tts timeout","voiceGuaranteed"])
@@ -501,7 +501,7 @@ test("velocidade radical: corrida modelos gratis (inclui plano Gratis), cache co
     assert.ok(agent.includes(trecho), trecho);
   for (const trecho of ["/api/voice/warm", "quotaPromise", "raceModels: true", "freeRace: true"])
     assert.ok(index.includes(trecho), trecho);
-  for (const trecho of ["callListenSeq", "recordSpeech", "warmVoice", "ctl.abort(),9000", "history.slice(-3)"])
+  for (const trecho of ["callListenSeq", "recordSpeech", "warmVoice", "ctl.abort(),12000", "history.slice(-3)"])
     assert.ok(html.includes(trecho), trecho);
   const { proc, base } = await startServer();
   try {
@@ -627,7 +627,7 @@ test("chamada ponta a ponta: ouvir transcrever responder falar, sem travar no te
   const fs = await import("node:fs");
   const html = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
   const index = fs.readFileSync(new URL("../server/index.js", import.meta.url), "utf8");
-  for (const trecho of ["callListenSeq","recordSpeech","transcribeBlob","voiceTurn","queueSentences","speakReply","fetchTts","watchdog: nunca travar a chamada","microfone sob demanda","Ouvi, mas não entendi o áudio","Voz não saiu agora"])
+  for (const trecho of ["callListenSeq","recordSpeech","transcribeBlob","voiceTurn","queueSentences","speakReply","fetchTts","speechChain","microfone sob demanda","Ouvi, mas não entendi o áudio","Voz não saiu agora"])
     assert.ok(html.includes(trecho), trecho);
   assert.doesNotMatch(html, /SpeechRecognition|speechSynthesis/); // sem beep nem voz do Google
   for (const trecho of ["edgeOnce","mesma voz texto puro","edge-tts-only","pregenerateGreetings"])
@@ -667,7 +667,7 @@ test("menu restaurado e texto rapido sem voz por padrao", async () => {
   assert.doesNotMatch(html, /Agente e estilo|nav-label">Favoritas/);
   // Digitar responde rapido em streaming, sem voz; voz so na chamada tocada.
   assert.match(html, /effort:\(effort==='profundo'\?'profundo':'rapido'\),voice:false/);
-  assert.match(html, /async function speakReply\(text\)\{if\(!callActive\)return;/);
+  assert.match(html, /function speakReply\(text\)\{/); assert.match(html, /speechChain/); assert.match(html, /speakReplyNow/);
   const formHandler = html.slice(html.indexOf("form.onsubmit"), html.indexOf("/* Microfone"));
   assert.doesNotMatch(formHandler, /speakReply|speechSynthesis|fetchTts/);
   const agent = fs.readFileSync(new URL("../server/agent.js", import.meta.url), "utf8");

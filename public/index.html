@@ -840,7 +840,7 @@ micBtn.onclick=async()=>{
 };
 let activeRecog=null;
 function warmVoice(){if(!authSession)return;authHeaders().then(h=>fetch('/api/voice/warm',{method:'POST',headers:h,body:JSON.stringify({voice:chosenVoice()})})).catch(()=>{});fetch('/api/health',{cache:'no-store'}).catch(()=>{});}
-let callActive=false,callMuted=false,callBusy=false,callErrors=0,speechSeq=0,speechDone=null,lastSpoken='',callAudio=new Audio(),callAudioUrl=null,callStream=null,callAbort=null,callTurnSeq=0,bargeStop=null,callListening=false,callListenSeq=0;callAudio.preload='auto';callAudio.muted=false;callAudio.volume=1;callAudio.playsInline=true;
+let callActive=false,callMuted=false,callBusy=false,callErrors=0,speechSeq=0,speechChain=Promise.resolve(),speechDone=null,lastSpoken='',callAudio=new Audio(),callAudioUrl=null,callStream=null,callAbort=null,callTurnSeq=0,bargeStop=null,callListening=false,callListenSeq=0;callAudio.preload='auto';callAudio.muted=false;callAudio.volume=1;callAudio.playsInline=true;
 const voiceCall=document.getElementById('voiceCall'),voiceOrb=document.getElementById('voiceOrb'),
  voiceStatus=document.getElementById('voiceStatus'),voiceTranscript=document.getElementById('voiceTranscript'),
  voiceMute=document.getElementById('voiceMute');
@@ -864,8 +864,8 @@ function cleanSpeechText(text){
  const parts=t.match(/[^.!?…]+[.!?…]?/g)||[];
  const out=[];let total=0;
  for(const raw of parts){
-  const part=raw.trim();if(!part||out.includes(part))continue;
-  if(out.length>=4||total+part.length>620)break;
+  const part=raw.trim();if(!part)continue;
+  if(total+part.length>900)break;
   out.push(part);total+=part.length;
  }
  return out.join(' ')||'Resposta na tela.';
@@ -894,37 +894,61 @@ function stopSpeaking(){
  if(speechDone){const done=speechDone;speechDone=null;done();}
 }
 const ttsClientCache=new Map();
-async function fetchTts(text){const ck=chosenVoice()+':'+text;if(ttsClientCache.has(ck))return ttsClientCache.get(ck);
- const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),9000); /* espera a voz natural, sem cair na voz do Google */
+const ttsInflight=new Map();
+async function fetchTtsOnce(text){
+ const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),12000);
  try{
   const r=await fetch('/api/tts',{method:'POST',headers:await authHeaders(),body:JSON.stringify({text,voice:chosenVoice()}),signal:ctl.signal});
   if(!r.ok)throw new Error('tts '+r.status);
-  const blob=await r.blob();if(blob.size<500)throw new Error('tts vazio');if(ttsClientCache.size>40)ttsClientCache.clear();ttsClientCache.set(ck,blob);return blob;
+  const blob=await r.blob();if(blob.size<500||!/audio/.test(blob.type||'audio'))throw new Error('tts vazio');return blob;
  }finally{clearTimeout(timer);}
 }
-async function speakReply(text){if(!callActive)return; /* voz desligada por padrão: só na chamada que ele tocar */
- if(callMuted||!callActive)return;
+async function fetchTts(text){const ck=chosenVoice()+':'+text;
+ if(ttsClientCache.has(ck))return ttsClientCache.get(ck);
+ if(ttsInflight.has(ck))return ttsInflight.get(ck);
+ const job=(async()=>{let blob;try{blob=await fetchTtsOnce(text);}catch(e){await new Promise(r=>setTimeout(r,400));blob=await fetchTtsOnce(text);}
+  if(ttsClientCache.size>40)ttsClientCache.clear();ttsClientCache.set(ck,blob);return blob;})();
+ ttsInflight.set(ck,job);
+ try{return await job;}finally{ttsInflight.delete(ck);}
+}
+function speakReply(text){
+ /* Fila global: nenhuma fala corta a outra, venha do streaming, do teste ou do limite. */
+ const job=speechChain.then(()=>speakReplyNow(text)).catch(()=>{});
+ speechChain=job;return job;
+}
+async function speakReplyNow(text){if(!callActive||callMuted)return;
  const clean=cleanSpeechText(text);
- if(!clean||clean===lastSpoken)return;
- lastSpoken=clean;
- const seq=++speechSeq;
- setCallState('speaking','IA falando… toque para interromper');/* sem barge-in automatico: o microfone ouvia a propria voz e cortava a fala; interromper e tocando na esfera */
+ if(!clean)return;
+ const seq=speechSeq; /* só stopSpeaking/interromper invalida; frase nova não corta a anterior */
+ setCallState('speaking','IA falando… toque para interromper');
  const chunks=speechChunks(clean);
- let nextFetch=fetchTts(chunks[0]).catch(()=>null); /* pré-busca próxima frase */
+ let nextFetch=chunks.length?fetchTts(chunks[0]).catch(()=>null):null;
  for(let i=0;i<chunks.length;i++){
   if(seq!==speechSeq||callMuted||!callActive)return;
-  let blob=await nextFetch; /* espera a voz natural personalizada; nunca usa a voz do Google */
+  let blob=await nextFetch;
   if(!blob&&seq===speechSeq&&callActive&&!callMuted){setCallState('speaking','Preparando a voz natural…');blob=await fetchTts(chunks[i]).catch(()=>null);}
   if(i+1<chunks.length)nextFetch=fetchTts(chunks[i+1]).catch(()=>null);
   if(seq!==speechSeq||callMuted||!callActive)return;
   if(!blob){setCallState('','Voz não saiu agora. Toque em Testar voz.');voiceTranscript.textContent=chunks[i];continue;}
+  const url=URL.createObjectURL(blob);
   try{
-   if(callAudioUrl)URL.revokeObjectURL(callAudioUrl);
-   callAudioUrl=URL.createObjectURL(blob);callAudio.src=callAudioUrl;
-   await new Promise((resolve,reject)=>{speechDone=resolve;callAudio.onended=resolve;callAudio.onerror=reject;setTimeout(resolve,20000);callAudio.play().catch(reject);}); /* watchdog: nunca travar a chamada */
-  }catch(e){if(seq===speechSeq&&callActive&&!callMuted)voiceTranscript.textContent='A voz natural foi bloqueada. Aumente o volume e toque em Testar voz.';}
+   callAudio.pause();callAudio.muted=false;callAudio.volume=1;callAudio.src=url;callAudio.load();
+   await new Promise((resolve,reject)=>{
+    let settled=false;
+    const finish=fn=>v=>{if(settled)return;settled=true;clearTimeout(watchdog);callAudio.onended=null;callAudio.onerror=null;if(speechDone===done)speechDone=null;fn(v);};
+    const done=finish(resolve);speechDone=done;
+    const watchdog=setTimeout(done,30000);
+    callAudio.onended=done;
+    callAudio.onerror=()=>finish(reject)(new Error('audio erro'));
+    const tryPlay=()=>callAudio.play().catch(err=>{
+      if(seq!==speechSeq||callMuted||!callActive){done();return;}
+      setTimeout(()=>{if(!settled)callAudio.play().then(()=>{},()=>finish(reject)(err));},250);
+    });
+    if(callAudio.readyState>=2)tryPlay();else{callAudio.oncanplay=()=>{callAudio.oncanplay=null;tryPlay();};setTimeout(()=>{if(!settled&&callAudio.paused)tryPlay();},1200);}
+   });
+  }catch(e){if(seq===speechSeq&&callActive&&!callMuted){setCallState('','A voz foi bloqueada. Aumente o volume e toque em Testar voz.');voiceTranscript.textContent=chunks[i];}}
+  finally{URL.revokeObjectURL(url);if(callAudioUrl===url)callAudioUrl=null;}
  }
- if(speechDone)speechDone=null;
 }
 function stopBargeIn(){if(bargeStop){const f=bargeStop;bargeStop=null;f();}}
 function startBargeIn(){
@@ -1013,7 +1037,7 @@ function endCall(){
  voiceCall.classList.add('hidden');
 }
 callBtn.addEventListener('pointerdown',warmVoice);micBtn.addEventListener('pointerdown',warmVoice);
-function unlockVoice(){try{callAudio.muted=false;callAudio.volume=1;callAudio.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';callAudio.play().catch(()=>{});}catch(e){}}
+function unlockVoice(){try{callAudio.muted=false;callAudio.volume=1;callAudio.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';const pr=callAudio.play();if(pr)pr.then(()=>{if(callAudio.src.startsWith('data:'))callAudio.pause();}).catch(()=>{});}catch(e){}}
 callBtn.onclick=async()=>{unlockVoice();warmVoice();
  if(!authSession){voiceFallback('Entre na sua conta para usar a chamada de voz.');authGate.classList.remove('hidden');return;}
  if(!canRecord){voiceFallback('Seu aparelho/navegador não suporta chamada de voz aqui. Tente o Chrome atualizado ou use o chat digitando.');return;}
