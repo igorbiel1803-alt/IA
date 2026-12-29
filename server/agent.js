@@ -184,7 +184,7 @@ const CAPITAIS = { acre:"Rio Branco", alagoas:"Maceió", amapa:"Macapá", amazon
   "estados unidos":"Washington", japao:"Tóquio", china:"Pequim", canada:"Ottawa", mexico:"Cidade do México",
   australia:"Canberra", russia:"Moscou", india:"Nova Délhi", "coreia do sul":"Seul", "coreia do norte":"Pyongyang",
   chile:"Santiago", peru:"Lima", colombia:"Bogotá", venezuela:"Caracas", uruguai:"Montevidéu",
-  paraguai:"Assunção", bolivia:"Sucre (constitucional) e La Paz (sede do governo)", equador:"Quito",
+  paráguai:"Assunção", bolivia:"Sucre (constitucional) e La Paz (sede do governo)", equador:"Quito",
   "africa do sul":"Pretória (executiva), Cidade do Cabo (legislativa) e Bloemfontein (judiciária)",
   egito:"Cairo", nigeria:"Abuja", angola:"Luanda", mocambique:"Maputo", "reino unido":"Londres",
   irlanda:"Dublin", holanda:"Amsterdã", belgica:"Bruxelas", suica:"Berna (de fato)", austria:"Viena",
