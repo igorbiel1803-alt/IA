@@ -712,7 +712,7 @@ function videoIntent(text){
  const n=normIntent(text);
  if(!/\bvideo\b/.test(n)||/^(como|o que|qual|por que|roteiro|prompt|nao)\b/.test(n))return null;
  if(!/\b(gere|gera|gerar|crie|cria|criar|faca|faz|fazer|monte|monta|montar|produza|produzir|quero|preciso|precisa|manda|mostra)\b/.test(n))return null;
- return {subject:mediaSubject(text,'v[ií]deo'),animated:/\bvideo\s+animad[oa]\b/.test(n)};
+ const oneMinute=/\b(1 minuto|um minuto|60 segundos)\b/.test(n);const cleanText=String(text||'').replace(/\b(de\s+)?(1\s*minuto|um\s+minuto|60\s*segundos)\b/gi,' ');return {subject:mediaSubject(cleanText,'v[ií]deo'),animated:/\bvideo\s+animad[oa]\b/.test(n),oneMinute};
 }
 /* Pedido de imagem digitado gera direto, sem cair no modelo (que travava
    em "Preparando resposta..."), igual ao vídeo. Pergunta continua no chat. */
@@ -731,7 +731,7 @@ form.onsubmit=async e=>{
  if(pendingAction){if(!rawText){voiceFallback('Descreva primeiro, depois toque em enviar.');return;}input.value='';input.style.height='auto';runPendingAction(rawText);return;}
  const videoAsk=!attachments.length?videoIntent(rawText):null;
  const imageAsk=!attachments.length&&!videoAsk?imageIntent(rawText):null;
- const mediaAsk=(pendingEditIdx!=null||pendingRegenIdx!=null)?null:(videoAsk?{action:videoAsk.animated?'video-animated':'video',subject:videoAsk.subject}:imageAsk?{action:'image',subject:imageAsk.subject}:null);
+ const mediaAsk=(pendingEditIdx!=null||pendingRegenIdx!=null)?null:(videoAsk?{action:videoAsk.animated?'video-animated':videoAsk.oneMinute?'video-60':'video',subject:videoAsk.subject}:imageAsk?{action:'image',subject:imageAsk.subject}:null);
  if(mediaAsk){input.value='';input.style.height='auto';welcome.classList.add('hidden');cards.classList.add('hidden');pendingAction=mediaAsk.action;
   if(mediaAsk.subject){runPendingAction(mediaAsk.subject);}
   else{add('user',rawText);history.push({role:'user',content:rawText});persistMessage('user',rawText).catch(()=>{});
@@ -1335,7 +1335,7 @@ plusMenu.addEventListener('click',e=>{
  else if(action==='photos')document.getElementById('photosInput').click();
  else if(action==='files')document.getElementById('filesInput').click();
  else if(action==='image'){pendingAction='image';input.placeholder='Descreva a imagem que você quer criar…';voiceFallback('Criar imagem: descreva e toque em enviar.');input.focus();}
- else if(action==='video'){pendingAction='video';input.placeholder='Descreva o vídeo que você quer…';voiceFallback('Criar vídeo de verdade 9:16, com o personagem se mexendo: no plano grátis são 3 vídeos; nos pagos, sem esse limite. Descreva sua ideia e toque em enviar.');input.focus();}
+ else if(action==='video'){pendingAction='video';input.placeholder='Descreva o vídeo que você quer…';voiceFallback('Criar vídeo de verdade 9:16: no grátis são 3 vídeos e o de 1 minuto usa os 3 de uma vez; nos pagos, sem esse limite. Para 1 minuto, escreva: vídeo de 1 minuto de…');input.focus();}
  else if(action==='plugins'){voiceFallback('Plugins ainda não estão ligados. Hoje você já tem memória, projetos, modelos e chamada de voz no menu.');}
  else if(action==='think'){
   effort=effort==='profundo'?'equilibrado':'profundo';localStorage.setItem('academy-effort',effort);
@@ -1371,6 +1371,8 @@ function runPendingAction(text){
   tryLoad();
  }else if(action==='video-animated'){
   makeAnimatedVideo(text);
+ }else if(action==='video-60'){
+  makeVideo(text,null,{oneMinute:true});
  }else{
   makeVideo(text);
  }
@@ -1441,9 +1443,9 @@ function showVideoLimit(msg){
    personagem se mexendo). A chave fica só no servidor. Se ainda não foi
    ligada, avisa sem descontar e oferece o animado só se a pessoa quiser. */
 const VIDEO_PENDING_KEY='ia-video-pending';
-function videoPendingSave(text,videoId,claim){try{localStorage.setItem(VIDEO_PENDING_KEY,JSON.stringify({text,videoId,at:Date.now(),unlimited:!!claim?.unlimited,used:claim?.used,remaining:claim?.remaining}));}catch(e){}}
+function videoPendingSave(text,videoId,claim){try{localStorage.setItem(VIDEO_PENDING_KEY,JSON.stringify({text,videoId,at:Date.now(),oneMinute:!!claim?.oneMinute,unlimited:!!claim?.unlimited,used:claim?.used,remaining:claim?.remaining,claimAmount:claim?.claimAmount||1}));}catch(e){}}
 function videoPendingClear(){try{localStorage.removeItem(VIDEO_PENDING_KEY);}catch(e){}}
-async function makeVideo(text,resumeId){
+async function makeVideo(text,resumeId,opts={}){const oneMinute=!!opts.oneMinute;
  /* Sessão pode ainda estar restaurando ao abrir a página: confere de
     verdade antes de dizer que não está logado. Vídeo real é o padrão;
     animado (fotos) só quando a pessoa pede "vídeo animado". */
@@ -1454,28 +1456,28 @@ async function makeVideo(text,resumeId){
   history.push({role:'assistant',content:box.textContent});persistMessage('assistant',box.textContent).catch(()=>{});
   chat.scrollTop=chat.scrollHeight;return;
  }
- const box=add('assistant',resumeId?'Retomando seu vídeo de verdade que ficou na fila…':'Gerando seu vídeo de verdade, com o personagem se mexendo… pode levar alguns minutos. Pode fechar e voltar: o pedido fica salvo neste aparelho.');
+ const box=add('assistant',resumeId?'Retomando seu vídeo de verdade que ficou na fila…':oneMinute?'Gerando seu vídeo de 1 minuto: 6 partes de 10 segundos, uma por vez. Pode fechar e voltar: o pedido fica salvo neste aparelho.':'Gerando seu vídeo de verdade, com o personagem se mexendo… pode levar alguns minutos. Pode fechar e voltar: o pedido fica salvo neste aparelho.');
  const setStatus=t=>{const b=box.querySelector('.msg-body');if(b)b.textContent=t;else box.textContent=t;};
  const offerAnimated=msg=>{
   box.className='msg error';setStatus(msg+' Não fiz vídeo animado.');
   const b=document.createElement('button');b.className='voice-test';b.textContent='Tentar vídeo de verdade de novo';b.style.marginTop='10px';
-  b.onclick=()=>{box.remove();makeVideo(text);};
+  b.onclick=()=>{box.remove();makeVideo(text,null,{oneMinute});};
   box.appendChild(document.createElement('br'));box.appendChild(b);
   history.push({role:'assistant',content:msg});persistMessage('assistant',msg).catch(()=>{});};
  let claim=null;
  try{
   let d;
-  if(resumeId){let saved={};try{saved=JSON.parse(localStorage.getItem(VIDEO_PENDING_KEY)||'{}');}catch(e){}d={ok:true,videoId:resumeId,unlimited:!!saved.unlimited,used:saved.used??videoDeviceUsed(),remaining:saved.remaining??Math.max(0,3-videoDeviceUsed())};}
+  if(resumeId){let saved={};try{saved=JSON.parse(localStorage.getItem(VIDEO_PENDING_KEY)||'{}');}catch(e){}d={ok:true,videoId:resumeId,oneMinute:!!saved.oneMinute,claimAmount:saved.claimAmount||1,unlimited:!!saved.unlimited,used:saved.used??videoDeviceUsed(),remaining:saved.remaining??Math.max(0,3-videoDeviceUsed())};}
   else{
    const r=await fetch('/api/video/generate',{method:'POST',headers:await authHeaders(),
-    body:JSON.stringify({prompt:text,deviceUsed:videoDeviceUsed()})});
+    body:JSON.stringify({prompt:text,deviceUsed:videoDeviceUsed(),oneMinute,durationSeconds:oneMinute?60:undefined})});
    d=await r.json().catch(()=>({}));
    if(r.status===429){box.remove();videoPendingClear();showVideoLimit(d.error);return;}
    if(!r.ok)return offerAnimated((d.error||'Não consegui gerar o vídeo de verdade agora.')+(d.detail?' Detalhe do provedor: '+d.detail:''));
    videoPendingSave(text,d.videoId,d);
   }
   claim=d;if(!d.unlimited)videoDeviceSet(d.used);
-  if(d.message)setStatus(d.message+' Gerando seu vídeo de verdade, com o personagem se mexendo…');
+  if(d.message)setStatus(d.message+(oneMinute||d.oneMinute?' Gerando parte 1 de 6 do vídeo de 1 minuto…':' Gerando seu vídeo de verdade, com o personagem se mexendo…'));
   const started=Date.now();let statusErrors=0;
   while(Date.now()-started<50*60*1000){
    await new Promise(res=>setTimeout(res,3000));
@@ -1486,23 +1488,32 @@ async function makeVideo(text,resumeId){
    if(!sr.ok){statusErrors++;if(statusErrors>=10)return offerAnimated(sd.error||'Não consegui consultar o vídeo de verdade no provedor.');continue;}
    statusErrors=0;
    if(sd.status==='completed'&&!sd.url)return offerAnimated('O provedor terminou o vídeo, mas não devolveu o arquivo. Nada foi descontado do seu limite.');
-   if(sd.status==='completed'&&sd.url){videoPendingClear();try{if(window.Notification&&Notification.permission==='granted')new Notification('Seu vídeo de verdade ficou pronto');}catch(e){}
-    setStatus('Seu vídeo de verdade está pronto: vertical 9:16, 720P, personagem se mexendo. '+
-     (claim.unlimited?'Plano pago: vídeos sem o limite de 3 do grátis.':'Vídeo '+claim.used+' de 3 do plano grátis. Restam '+claim.remaining+'.'));
-    const v=document.createElement('video');v.className='gen';v.src=sd.url;v.controls=true;v.playsInline=true;v.loop=true;
-    box.appendChild(v);
-    const a=document.createElement('a');a.href=sd.url;a.target='_blank';a.rel='noopener';a.textContent='Baixar vídeo';
-    box.appendChild(document.createElement('br'));box.appendChild(a);
-    const msg='Vídeo com narração criado: [vídeo IA real] '+text;
+   if(sd.status==='completed'&&(sd.url||sd.urls?.length)){videoPendingClear();try{if(window.Notification&&Notification.permission==='granted')new Notification('Seu vídeo de verdade ficou pronto');}catch(e){}
+    let finalUrl=sd.url,joined=false;
+    if((oneMinute||sd.oneMinute)&&sd.urls?.length===6){
+     try{const joinedBlob=await joinVideoParts(sd.urls,text,setStatus);finalUrl=URL.createObjectURL(joinedBlob);joined=true;}
+     catch(e){setStatus('As 6 partes ficaram prontas, mas este aparelho não conseguiu juntar num arquivo só. Deixei as partes abaixo para assistir e baixar.');}
+    }
+    if(joined||!(oneMinute||sd.oneMinute))setStatus(joined?'Seu vídeo de 1 minuto está pronto: 6 partes de 10 segundos juntadas, vertical 9:16, com narração.':'Seu vídeo de verdade está pronto: vertical 9:16, 720P, personagem se mexendo. '+
+     (claim.unlimited?'Vídeo sem o limite de 3 do grátis.':'Vídeo '+claim.used+' de 3 do plano grátis. Restam '+claim.remaining+'.'));
+    const urlsToShow=joined?[finalUrl]:((oneMinute||sd.oneMinute)&&sd.urls?.length?sd.urls:[finalUrl]);
+    urlsToShow.forEach((u,i)=>{
+     const v=document.createElement('video');v.className='gen';v.src=u;v.controls=true;v.playsInline=true;v.loop=!joined;
+     box.appendChild(v);
+     const a=document.createElement('a');a.href=u;if(joined)a.download='ia-academy-video-1-minuto.'+(u.includes('webm')?'webm':'mp4');else{a.target='_blank';a.rel='noopener';}
+     a.textContent=joined?'Baixar vídeo de 1 minuto':'Baixar parte '+(i+1)+' de 6';
+     box.appendChild(document.createElement('br'));box.appendChild(a);
+    });
+    const msg='Vídeo de '+(joined?'1 minuto (6 partes juntadas)':'verdade')+' criado: [vídeo IA real] '+text;
     history.push({role:'assistant',content:msg});persistMessage('assistant',msg).catch(()=>{});
     chat.scrollTop=chat.scrollHeight;return;
    }
    if(sd.status==='failed'||sd.status==='error'){videoPendingClear();
-    if(claim&&!claim.unlimited)videoDeviceSet(Math.max(0,videoDeviceUsed()-1));
+    if(claim&&!claim.unlimited)videoDeviceSet(Math.max(0,videoDeviceUsed()-(claim.claimAmount||1)));
     return offerAnimated('O provedor não conseguiu gerar esse vídeo e nada foi descontado do seu limite.'+(sd.detail?' Detalhe do provedor: '+sd.detail:''));
    }
    const secs=Math.round((Date.now()-started)/1000);
-   setStatus(sd.status==='queued'?'Na fila do provedor de vídeo… '+secs+'s, tentativa '+(sd.attempts||'')+'. Continuo tentando sozinho por até 45 minutos. Pode fechar e voltar que eu retomo.':'Gerando seu vídeo de verdade… '+secs+'s'+(sd.progress?' · '+sd.progress+'%':'')+'. Não feche esta tela.');
+   const partInfo=sd.oneMinute?' Parte '+(sd.part||1)+' de 6 ('+(sd.completedParts||0)+' prontas).':'';setStatus(sd.status==='queued'?'Na fila do provedor de vídeo… '+secs+'s.'+partInfo+' Continuo tentando sozinho. Pode fechar e voltar que eu retomo.':'Gerando seu vídeo de verdade… '+secs+'s'+(sd.progress?' · '+sd.progress+'%':'')+'.'+partInfo);
   }
   return offerAnimated('O vídeo de verdade demorou demais e eu parei de esperar. Se ele terminar no provedor, peça de novo mais tarde.');
  }catch(e){
@@ -1517,8 +1528,72 @@ setInterval(async()=>{
  if(Date.now()-Number(pending.at||0)>55*60*1000){videoPendingClear();videoResumeTried=true;return;}
  if(!authSession&&authClient){try{const {data}=await authClient.auth.getSession();authSession=data.session;}catch(e){}}
  if(!authSession)return;
- videoResumeTried=true;makeVideo(pending.text,pending.videoId);
+ videoResumeTried=true;makeVideo(pending.text,pending.videoId,{oneMinute:!!pending.oneMinute});
 },4000);
+
+/* Junta as 6 partes reais de 10s num arquivo só no aparelho, com narração
+   na voz escolhida. Se o navegador bloquear baixar as partes (CORS) ou
+   gravar, quem chama mostra as 6 partes sem fingir que juntou. */
+async function joinVideoParts(urls,text,setStatus){
+ if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream)throw new Error('sem gravador');
+ const subject=String(text||'').replace(/\s+/g,' ').trim().slice(0,110)||'essa cena';
+ const lines=[
+  'Olha só: '+subject+'.',
+  'A história continua, com o mesmo personagem e o mesmo lugar.',
+  'Agora vem a parte mais emocionante dessa cena.',
+  'Repara nos detalhes enquanto tudo continua se mexendo.',
+  'Quase no final, a cena chega no momento mais bonito.',
+  'E assim termina esse vídeo de um minuto. Gostou? Peça outro pra mim.'];
+ setStatus('As 6 partes ficaram prontas. Baixando e juntando com narração…');
+ const [blobs,audioBlobs]=await Promise.all([
+  Promise.all(urls.map(async u=>{const r=await fetch(u);if(!r.ok)throw new Error('parte '+r.status);return r.blob();})),
+  Promise.all(lines.map(l=>fetchTts(l).catch(()=>null)))]);
+ const objectUrls=blobs.map(b=>URL.createObjectURL(b));
+ const videos=await Promise.all(objectUrls.map(u=>new Promise((res,rej)=>{
+  const v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';v.src=u;
+  v.onloadedmetadata=()=>res(v);v.onerror=()=>rej(new Error('parte nao abriu'));setTimeout(()=>rej(new Error('parte demorou')),30000);})));
+ let actx=null;const buffers=[];
+ try{actx=new (window.AudioContext||window.webkitAudioContext)();
+  for(const b of audioBlobs){try{buffers.push(b?await actx.decodeAudioData(await b.arrayBuffer()):null);}catch(e){buffers.push(null);}}
+ }catch(e){buffers.length=0;lines.forEach(()=>buffers.push(null));}
+ const cv=document.createElement('canvas');cv.width=720;cv.height=1280;
+ const ctx=cv.getContext('2d');const stream=cv.captureStream(30);
+ let audioDest=null;
+ if(actx&&buffers.some(Boolean)){try{await actx.resume();audioDest=actx.createMediaStreamDestination();
+  audioDest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));}catch(e){audioDest=null;}}
+ const mime=['video/mp4;codecs=avc1,mp4a','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'].find(m=>{try{return MediaRecorder.isTypeSupported(m);}catch(e){return false;}})||'';
+ const rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:4500000,audioBitsPerSecond:128000}:undefined);
+ const chunks=[];rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+ const done=new Promise((res,rej)=>{rec.onstop=res;rec.onerror=()=>rej(new Error('gravador'));});
+ rec.start(250);
+ const startedAt=performance.now();
+ for(let i=0;i<videos.length;i++){
+  const v=videos[i];setStatus('Juntando parte '+(i+1)+' de 6 com narração…');
+  if(actx&&audioDest&&buffers[i]){try{const src=actx.createBufferSource();src.buffer=buffers[i];
+   src.connect(audioDest);src.connect(actx.destination);src.start();}catch(e){}}
+  v.currentTime=0;await v.play();
+  await new Promise(res=>{
+   const draw=()=>{
+    const scale=Math.max(cv.width/(v.videoWidth||720),cv.height/(v.videoHeight||1280));
+    const w=(v.videoWidth||720)*scale,h=(v.videoHeight||1280)*scale;
+    ctx.fillStyle='#000';ctx.fillRect(0,0,cv.width,cv.height);
+    ctx.drawImage(v,(cv.width-w)/2,(cv.height-h)/2,w,h);
+    ctx.fillStyle='rgba(0,0,0,.55)';ctx.fillRect(24,36,250,54);
+    ctx.fillStyle='#fff';ctx.font='600 30px system-ui,sans-serif';ctx.textAlign='left';
+    ctx.fillText('Parte '+(i+1)+' de 6',48,72);
+    ctx.fillStyle='rgba(255,255,255,.25)';ctx.fillRect(0,cv.height-10,cv.width,10);
+    ctx.fillStyle='#fff';ctx.fillRect(0,cv.height-10,cv.width*Math.min(1,(performance.now()-startedAt)/60000),10);
+    if(!v.ended&&v.currentTime<10.4)requestAnimationFrame(draw);else res();
+   };draw();setTimeout(res,12000);});
+  v.pause();
+ }
+ rec.stop();await done;
+ objectUrls.forEach(u=>URL.revokeObjectURL(u));
+ if(actx)actx.close().catch(()=>{});
+ const blob=new Blob(chunks,{type:mime.includes('mp4')?'video/mp4':'video/webm'});
+ if(!blob.size)throw new Error('juncao vazia');
+ return blob;
+}
 async function makeAnimatedVideo(text){
  const scenes=videoScript(text);
  const box=add('assistant','Montando o roteiro e gerando as 4 cenas do vídeo… pode levar alguns segundos.');

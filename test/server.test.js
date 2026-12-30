@@ -1256,6 +1256,70 @@ test("video real Agnes: sem chave 503 sem descontar; com chave gera, status e li
   } finally { b.proc.kill(); mock.close(); }
 });
 
+test("video 1 minuto: 6 partes de 10s, progresso, usa os 3 do gratis e junta no aparelho", async () => {
+  const http = await import("node:http");
+  const bodies = [];
+  const mock = http.createServer((req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    if (req.url.startsWith("/auth/v1/user"))
+      return res.end(JSON.stringify({ id: "user-video-60", email: "teste@exemplo.com" }));
+    if (req.url.startsWith("/rest/v1/profiles")) return res.end(JSON.stringify([{ plan_id: "free" }]));
+    if (req.url.startsWith("/rest/v1/messages")) return res.end("[]");
+    if (req.url.startsWith("/rest/v1/plan_catalog")) return res.end("[]");
+    if (req.url === "/v1/videos" && req.method === "POST") {
+      let raw = ""; req.on("data", c => raw += c); req.on("end", () => {
+        bodies.push(JSON.parse(raw));
+        res.end(JSON.stringify({ video_id: "parte-" + bodies.length, status: "pending" }));
+      }); return;
+    }
+    if (req.url.startsWith("/agnesapi")) {
+      const id = new URL(req.url, "http://x").searchParams.get("video_id");
+      return res.end(JSON.stringify({ status: "completed", progress: 100,
+        url: "https://cdn.exemplo.com/" + id + ".mp4" }));
+    }
+    res.statusCode = 404; res.end("{}");
+  });
+  await new Promise(r => mock.listen(0, "127.0.0.1", r));
+  const mockBase = `http://127.0.0.1:${mock.address().port}`;
+  const auth = { "Content-Type": "application/json", Authorization: "Bearer token-teste" };
+  const srv = await startServer({ SUPABASE_URL: mockBase, AGNES_API_BASE: mockBase,
+    AGNES_API_KEY: "chave-de-teste", VIDEO_JOB_RETRY_MS: "50" });
+  try {
+    const h = await (await fetch(srv.base + "/api/health")).json();
+    assert.match(h.videoOneMinute, /6-partes-10s/); assert.equal(h.videoOneMinuteFreeCost, 3);
+    const r = await fetch(srv.base + "/api/video/generate", { method: "POST", headers: auth,
+      body: JSON.stringify({ prompt: "gere um vídeo de 1 minuto de cachorro correndo", deviceUsed: 0, oneMinute: true, durationSeconds: 60 }) });
+    const d = await r.json();
+    assert.equal(r.status, 200); assert.equal(d.oneMinute, true);
+    assert.equal(d.seconds, 60); assert.equal(d.partSeconds, 10);
+    assert.equal(d.partsTotal, 6); assert.equal(d.used, 3); assert.equal(d.remaining, 0);
+    let st = null; const seenParts = new Set();
+    for (let k = 0; k < 80; k++) {
+      st = await (await fetch(srv.base + "/api/video/status?videoId=" + d.videoId, { headers: auth })).json();
+      if (st.part) seenParts.add(st.part);
+      if (st.status === "completed") break;
+      await new Promise(r2 => setTimeout(r2, 100));
+    }
+    assert.equal(st.status, "completed"); assert.equal(st.completedParts, 6);
+    assert.equal(st.urls.length, 6);
+    assert.deepEqual(st.urls, [1,2,3,4,5,6].map(i => `https://cdn.exemplo.com/parte-${i}.mp4`));
+    assert.equal(bodies.length, 6);
+    bodies.forEach((b, i) => {
+      assert.equal(b.seconds, "10"); assert.equal(b.aspect_ratio, "9:16");
+      assert.match(b.prompt, new RegExp(`part ${i + 1} of 6`));
+      assert.match(b.prompt, /cachorro correndo/);
+      assert.doesNotMatch(b.prompt, /1 minuto/);
+    });
+    const blocked = await fetch(srv.base + "/api/video/generate", { method: "POST", headers: auth,
+      body: JSON.stringify({ prompt: "outro vídeo", deviceUsed: 3 }) });
+    assert.equal(blocked.status, 429); assert.equal(bodies.length, 6);
+    const html = await (await fetch(srv.base + "/")).text();
+    assert.match(html, /video-60/); assert.match(html, /joinVideoParts/);
+    assert.match(html, /Parte.*de 6/); assert.match(html, /Baixar vídeo de 1 minuto/);
+    assert.match(html, /oneMinute:!!pending\.oneMinute/);
+  } finally { srv.proc.kill(); mock.close(); }
+});
+
 test("saudacao com erro responde no conhecimento, sem modelo nem limite", async () => {
   const { knowledgeReply } = await import("../server/agent.js");
   const ask = q => knowledgeReply([{ role: "user", content: q }]);
