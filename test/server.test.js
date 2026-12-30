@@ -1288,6 +1288,18 @@ test("admin todos planos gratis sem cota/modelo/video; limite gratis continua no
     const me = await (await fetch(base + "/api/me", { headers: admin })).json();
     assert.equal(me.admin, true); assert.equal(me.allPlansFree, true);
     assert.equal(me.plan, "ultra"); assert.equal(me.dailyLimit, null); assert.equal(me.videoLimit, null);
+    // Clique do admin num plano: backend libera/seleciona e mantem Ultra.
+    for (const planId of ["plus", "pro", "ultra"]) {
+      const sel = await fetch(base + "/api/me/plan", { method: "POST", headers: admin,
+        body: JSON.stringify({ planId }) });
+      const sd = await sel.json();
+      assert.equal(sel.status, 200); assert.equal(sd.selectedPlan, planId);
+      assert.equal(sd.plan, "ultra"); assert.equal(sd.allPlansFree, true);
+      assert.equal(sd.dailyLimit, null); assert.equal(sd.videoLimit, null);
+    }
+    const selCliente = await fetch(base + "/api/me/plan", { method: "POST", headers: cliente,
+      body: JSON.stringify({ planId: "ultra" }) });
+    assert.equal(selCliente.status, 403);
     // Admin pede modelo Ultra mesmo com perfil free: passa cota/modelo
     // (sem chave de IA o erro seguinte e 503 de configuracao, nunca 403/429).
     const admChat = await fetch(base + "/api/chat", { method: "POST", headers: admin,
@@ -1313,7 +1325,7 @@ test("admin todos planos gratis sem cota/modelo/video; limite gratis continua no
     assert.equal(stream.status, 200); assert.match(streamText, /neste mesmo chat|não precisa mudar de chat/);
     assert.doesNotMatch(streamText, /newChat/);
     const html = await (await fetch(base + "/")).text();
-    assert.match(html, /Liberado grátis \(administrador\)/);
+    assert.match(html, /Liberado grátis \(administrador\)/); assert.match(html, /Selecionado e liberado grátis/); assert.match(html, /\/api\/me\/plan/);
     assert.match(html, /todos os planos estão grátis/);
     assert.doesNotMatch(html, /Abrir novo chat/);
   } finally { proc.kill(); mock.close(); }

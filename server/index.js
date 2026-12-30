@@ -335,6 +335,17 @@ app.get("/api/me", async (req, res) => {
     allPlansFree: admin, dailyLimit: admin ? null : undefined, videoLimit: admin ? null : undefined });
 });
 
+app.post("/api/me/plan", async (req, res) => {
+  const auth = await authenticateRequest(req);
+  if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
+  if (!isAdmin(auth)) return res.status(403).json({ error: "Só o administrador tem todos os planos grátis." });
+  const planId = String(req.body?.planId || "ultra").toLowerCase();
+  if (!Object.hasOwn(PLAN_RANK, planId)) return res.status(400).json({ error: "Plano inválido." });
+  res.json({ success: true, selectedPlan: planId, plan: "ultra", admin: true,
+    allPlansFree: true, dailyLimit: null, videoLimit: null,
+    message: "Plano selecionado e liberado grátis para o administrador." });
+});
+
 // Vídeo no plano grátis: só 3 por conta. Pagos (Plus/Pro/Ultra) sem esse
 // limite. Contagem da conta = vídeos já criados no histórico (messages,
 // RLS do próprio usuário) + reserva em memória desta sessão do servidor;
@@ -801,7 +812,7 @@ app.get("/api/health", (_req, res) => {
     adminConfigured: Boolean((process.env.ADMIN_EMAILS || "").trim()),
     serviceRoleConfigured: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
     naturalVoice: true,
-    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: false, limitSameChat: true, adminAllPlansFree: true, adminQuotaBypass: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", voiceFlow: "audio-cru+envia-sozinho+erro-por-etapa", sttTest: true, sttModel: "whisper-tiny-q5-local", sttLocalReady: sttReady(), fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), knowledge: expandedStats(), knowledgeNoQuota: true, voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-4cenas-narracao-legendas-roteiro", realVideoConfigured: realVideoConfigured(), lastVideoProviderError, videoRetryQueue: true, videoRealDefault: true, videoAnimatedOnlyExplicit: true, realVideoProvider: "agnes-video-2.5-flash-720p-9:16", realVideoTrial: "0-usd-segundo-promocao-limitada", freeVideoLimit: 3, paidVideoUnlimited: true, mediaIntentDirect: "video+imagem-sem-modelo", attachmentsLimits: "3-anexos-foto20mb-doc10mb", officialProject: true, officialPrompt: "igor-2026-12-29", fastFirstToken: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true, followFast: true,
+    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: false, limitSameChat: true, adminAllPlansFree: true, adminPlanSelect: true, adminQuotaBypass: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", voiceFlow: "audio-cru+envia-sozinho+erro-por-etapa", sttTest: true, sttModel: "whisper-tiny-q5-local", sttLocalReady: sttReady(), fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), knowledge: expandedStats(), knowledgeNoQuota: true, voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-4cenas-narracao-legendas-roteiro", realVideoConfigured: realVideoConfigured(), lastVideoProviderError, videoRetryQueue: true, videoRealDefault: true, videoAnimatedOnlyExplicit: true, realVideoProvider: "agnes-video-2.5-flash-720p-9:16", realVideoTrial: "0-usd-segundo-promocao-limitada", freeVideoLimit: 3, paidVideoUnlimited: true, mediaIntentDirect: "video+imagem-sem-modelo", attachmentsLimits: "3-anexos-foto20mb-doc10mb", officialProject: true, officialPrompt: "igor-2026-12-29", fastFirstToken: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true, followFast: true,
     voiceEngine:{asr:"whisper-tiny-q5-local-ptbr",tts:"edge-neural-ptbr-96kbps",transport:"https-streaming-sse+frases",
      vad:"adaptativo-eco-ruido",bargeIn:"voz-acima-do-eco-ou-toque",states:["idle","listening","processing","speaking","interrupted","reconnecting","error"],
      plansBackend:true,metrics:voiceSummary(),realtimeWebrtc:"depende-servico-pago"}
