@@ -8,7 +8,7 @@ import crypto from "node:crypto";
 import { paymentConfig, createMercadoPagoCheckout, verifyMercadoPagoSignature, fetchMercadoPagoEvent, mpRequest } from "./payments.js";
 import { sttPrompt, fixHeardText, lexiconStats } from "./lexicon.js";
 import { transcribeLocal, warmStt, sttReady } from "./stt-local.js";
-import { runCoreAgent, streamCoreAgent, runProAgent, streamProAgent, runAstraAgent, streamAstraAgent, aiConfig, FREE_KEY_ENVS, knowledgeReply, expandedStats } from "./agent.js";
+import { runCoreAgent, streamCoreAgent, runProAgent, streamProAgent, runAstraAgent, streamAstraAgent, aiConfig, FREE_KEY_ENVS, knowledgeReply, expandedStats, PLAN_FEATURES, planFeatures } from "./agent.js";
 
 const app = express();
 const metrics={startedAt:new Date().toISOString(),requests:0,chatRequests:0,errors:0,feedback:{up:0,down:0},latencyMs:[],
@@ -73,10 +73,10 @@ const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY ||
   process.env.SUPABASE_ANON_KEY || "sb_publishable__uSvyBrndpjQ5C_1dvQKgw_Q-aG5ZX_";
 
 export const PLAN_CATALOG = [
-  { id: "free", display_name: "Gratuito", price_brl_cents: 0, daily_message_limit: 500, video_limit: 3, model_id: "nemotron-lightning-free", active: true },
-  { id: "plus", display_name: "Academy Plus", price_brl_cents: 2990, daily_message_limit: 2000, video_limit: null, model_id: "gemma-4-26b", active: true },
-  { id: "pro", display_name: "Academy Pro", price_brl_cents: 5990, daily_message_limit: 5000, video_limit: null, model_id: "gemma-4-31b", active: true },
-  { id: "ultra", display_name: "Academy Ultra", price_brl_cents: 9990, daily_message_limit: 10000, video_limit: null, model_id: "glm-5-3-ultra", active: true }
+  { id: "free", display_name: "Gratuito", price_brl_cents: 0, daily_message_limit: 500, video_limit: 3, video_seconds: 5, context_messages: 6, model_id: "nemotron-lightning-free", active: true },
+  { id: "plus", display_name: "Academy Plus", price_brl_cents: 2990, daily_message_limit: 2000, video_limit: null, video_seconds: 6, context_messages: 10, model_id: "gemma-4-26b", active: true },
+  { id: "pro", display_name: "Academy Pro", price_brl_cents: 5990, daily_message_limit: 5000, video_limit: null, video_seconds: 8, context_messages: 14, model_id: "gemma-4-31b", active: true },
+  { id: "ultra", display_name: "Academy Ultra", price_brl_cents: 9990, daily_message_limit: 10000, video_limit: null, video_seconds: 10, context_messages: 20, model_id: "glm-5-3-ultra", active: true }
 ];
 const PLAN_RANK = { free: 0, plus: 1, pro: 2, ultra: 3 };
 // Somente modelos desta lista podem ser pedidos pelo navegador; o plano é conferido no servidor.
@@ -101,10 +101,12 @@ function isAdmin(auth) {
 }
 // Administrador (dono): todos os planos grátis, sem cota de mensagens,
 // sem trava de modelo e sem limite de vídeos. Vale só para ADMIN_EMAILS.
-function effectivePlanId(auth, planId) { return isAdmin(auth) ? "ultra" : (planId || "free"); }
+const adminSelectedPlan = new Map(); // userId -> plano escolhido (admin testa cada plano de verdade)
+function adminPlan(auth) { return adminSelectedPlan.get(auth?.user?.id) || "ultra"; }
+function effectivePlanId(auth, planId) { return isAdmin(auth) ? adminPlan(auth) : (planId || "free"); }
 const planCache=new Map();
 async function loadPlanId(auth, fresh=false) {
-  if (isAdmin(auth)) return "ultra"; // admin: todos os planos liberados
+  if (isAdmin(auth)) return adminPlan(auth); // admin: plano escolhido vale de verdade (modelo/contexto/vídeo)
   const ck=auth?.user?.id; if(fresh&&ck)planCache.delete(ck); const hit=ck&&planCache.get(ck);
   if(hit&&hit.exp>Date.now())return hit.plan;
   try {
@@ -165,7 +167,7 @@ async function loadUserMemory(auth) {
 }
 
 async function consumeChatQuota(auth) {
-  if (isAdmin(auth)) return { allowed: true, used: 0, daily_limit: null, plan_id: "ultra", admin: true };
+  if (isAdmin(auth)) return { allowed: true, used: 0, daily_limit: null, plan_id: adminPlan(auth), admin: true };
   const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/consume_chat_quota`, {
     method: "POST",
     headers: {
@@ -341,9 +343,13 @@ app.post("/api/me/plan", async (req, res) => {
   if (!isAdmin(auth)) return res.status(403).json({ error: "Só o administrador tem todos os planos grátis." });
   const planId = String(req.body?.planId || "ultra").toLowerCase();
   if (!Object.hasOwn(PLAN_RANK, planId)) return res.status(400).json({ error: "Plano inválido." });
-  res.json({ success: true, selectedPlan: planId, plan: "ultra", admin: true,
+  adminSelectedPlan.set(auth.user.id, planId);
+  const feat = planFeatures(planId);
+  res.json({ success: true, selectedPlan: planId, plan: planId, admin: true,
     allPlansFree: true, dailyLimit: null, videoLimit: null,
-    message: "Plano selecionado e liberado grátis para o administrador." });
+    modelId: PLAN_CATALOG.find(p => p.id === planId)?.model_id,
+    contextMessages: feat.contextMessages, videoSeconds: feat.videoSeconds,
+    message: "Plano " + planId + " ativo agora para o administrador: modelo, contexto e duração de vídeo desse plano valem de verdade, sem cota." });
 });
 
 // Vídeo no plano grátis: só 3 por conta. Pagos (Plus/Pro/Ultra) sem esse
@@ -415,7 +421,8 @@ app.post("/api/video/refund", async (req, res) => {
 const AGNES_VIDEO_MODEL = "agnes-video-2.5-flash";
 const agnesBase = () => (process.env.AGNES_API_BASE || "https://apihub.agnes-ai.com").replace(/\/$/, "");
 const agnesKey = () => (process.env.AGNES_API_KEY || "").trim().replace(/^["']|["']$/g, "").trim();
-const realVideoConfigured = () => Boolean(agnesKey());
+const bigmodelKey = () => (process.env.BIGMODEL_API_KEY || "").trim().replace(/^["']|["']$/g, "").trim();
+const realVideoConfigured = () => Boolean(agnesKey() || bigmodelKey());
 let lastVideoProviderError = null; // diagnostico sem chave: status + detalhe sanitizado
 const realVideoTasks = new Map(); // videoId -> {userId, unlimited, refunded}
 async function agnesRequest(pathname, options = {}) {
@@ -436,18 +443,69 @@ function agnesErrorDetail(data, status) {
   return String(raw).replace(/sk-[A-Za-z0-9_-]+/g, "[chave oculta]").slice(0, 240);
 }
 async function agnesCreateVideo(body) {
-  // Fila gratis da Agnes cheia devolve 503/429: tenta de novo sozinho com espera.
-  const delays = [0, 5000, 10000, 20000];
-  let last = null;
-  for (let i = 0; i < delays.length; i++) {
-    if (delays[i]) await new Promise(r => setTimeout(r, delays[i]));
-    last = await agnesRequest("/v1/videos", { method: "POST", body: JSON.stringify(body) });
-    if (last.status < 400 && last.data?.video_id) return last;
-    const retryable = [408, 429, 500, 502, 503, 504].includes(last.status) ||
-      /queue|fila|busy|overload|try again/i.test(agnesErrorDetail(last.data, last.status));
-    if (!retryable) return last;
+  return agnesRequest("/v1/videos", { method: "POST", body: JSON.stringify(body) });
+}
+function agnesRetryable(status, data) {
+  return [408, 429, 500, 502, 503, 504].includes(status) ||
+    /queue|fila|busy|overload|try again/i.test(agnesErrorDetail(data, status));
+}
+// Fila cheia da Agnes nao e erro final: o pedido fica numa fila NOSSA e o
+// servidor continua tentando sozinho por ate 12 min. Antes desistia em
+// ~35s e o Igor via "provedor nao aceitou" toda vez no horario cheio.
+const videoJobs = new Map(); // jobId -> {userId, unlimited, body, providerId, status, detail, attempts, createdAt, refunded}
+const VIDEO_JOB_MAX_MS = Number(process.env.VIDEO_JOB_MAX_MS || 12 * 60 * 1000);
+const VIDEO_JOB_RETRY_MS = Number(process.env.VIDEO_JOB_RETRY_MS || 20000);
+function refundVideo(userId, unlimited) {
+  if (unlimited) return;
+  const cur = videoUsedMemory.get(userId) || 0;
+  if (cur > 0) videoUsedMemory.set(userId, cur - 1);
+}
+async function bigmodelCreateVideo(job) {
+  // Reserva gratuita CogVideoX-Flash (Zhipu BigModel): so liga se o dono
+  // colar BIGMODEL_API_KEY no Render. Payload minimo da doc oficial.
+  const r = await fetch((process.env.BIGMODEL_API_BASE || "https://open.bigmodel.cn/api/paas/v4") + "/videos/generations", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + bigmodelKey() },
+    signal: AbortSignal.timeout(60000),
+    body: JSON.stringify({ model: "cogvideox-flash", prompt: job.body.prompt.slice(0, 512),
+      size: "720x1280", duration: Number(job.body.seconds) >= 8 ? 10 : 5 }) });
+  const data = await r.json().catch(() => ({}));
+  return { status: r.status, data };
+}
+async function runVideoJob(job) {
+  while (Date.now() - job.createdAt < VIDEO_JOB_MAX_MS) {
+    job.attempts++;
+    try {
+      const { status, data } = agnesKey() ? await agnesCreateVideo(job.body)
+        : { status: 503, data: { message: "Agnes nao configurada" } };
+      if (status < 400 && data?.video_id) {
+        job.providerId = String(data.video_id); job.status = "pending"; job.detail = null;
+        realVideoTasks.set(job.providerId, { userId: job.userId, unlimited: job.unlimited, refunded: false });
+        return;
+      }
+      job.detail = agnesErrorDetail(data, status); job.providerStatus = status;
+      lastVideoProviderError = { at: new Date().toISOString(), providerStatus: status, detail: job.detail };
+      if (!agnesRetryable(status, data) && agnesKey()) break;
+      job.status = "queued";
+      if (bigmodelKey()) {
+        try {
+          const bm = await bigmodelCreateVideo(job);
+          if (bm.status < 400 && bm.data?.id) {
+            job.providerId = String(bm.data.id); job.providerType = "bigmodel";
+            job.status = "pending"; job.detail = null; return;
+          }
+          job.detail = "Agnes: " + job.detail + " | CogVideoX: " +
+            String(bm.data?.error?.message || bm.data?.message || ("HTTP " + bm.status)).slice(0, 120);
+        } catch (e) { job.detail = String(e.message || e).slice(0, 240); }
+      }
+    } catch (e) {
+      job.detail = String(e.message || e).slice(0, 240); job.status = "queued";
+      lastVideoProviderError = { at: new Date().toISOString(), providerStatus: null, detail: job.detail };
+    }
+    await new Promise(r => setTimeout(r, VIDEO_JOB_RETRY_MS));
   }
-  return last;
+  job.status = "failed";
+  if (!job.refunded) { job.refunded = true; refundVideo(job.userId, job.unlimited); }
 }
 app.post("/api/video/generate", async (req, res) => {
   const auth = await authenticateRequest(req);
@@ -459,28 +517,26 @@ app.post("/api/video/generate", async (req, res) => {
       error: "O vídeo de verdade ainda não foi ligado: falta colar a chave gratuita da Agnes no Render (AGNES_API_KEY). Nada foi descontado do seu limite." });
   const claim = await claimVideoQuota(auth, req.body?.deviceUsed);
   if (claim.status !== 200) return res.status(claim.status).json(claim.body);
-  try {
-    const scene = prompt.replace(/^(gere|gera|cria|crie|faz|faça|faca)\s+(um\s+)?v[ií]deo\s+(de\s+|com\s+)?/i, "").trim() || prompt;
-    const { status, data } = await agnesCreateVideo({
-      model: AGNES_VIDEO_MODEL, mode: "text", size: "720P", aspect_ratio: "9:16", seconds: "5", n: 1,
-      prompt: scene + ". Vertical 9:16 cinematic video, the subject really moves naturally with realistic motion, smooth camera movement, detailed, no subtitles, no watermark." });
-    const videoId = data.video_id; // docs: video_id e o id de consulta; id/task_id nao servem
-    if (status >= 400 || !videoId) { const err = new Error(agnesErrorDetail(data, status)); err.providerStatus = status; throw err; }
-    realVideoTasks.set(String(videoId), { userId: auth.user.id, unlimited: claim.body.unlimited, refunded: false });
-    res.json({ ok: true, videoId: String(videoId), status: data.status || "pending",
-      provider: "agnes-video-2.5-flash", realVideo: true, ...claim.body });
-  } catch (e) {
-    if (!claim.body.unlimited) {
-      const cur = videoUsedMemory.get(auth.user.id) || 0;
-      if (cur > 0) videoUsedMemory.set(auth.user.id, cur - 1);
-    }
-    lastVideoProviderError = { at: new Date().toISOString(), providerStatus: e.providerStatus || null,
-      detail: String(e.message || "").slice(0, 240) };
-    console.error("Agnes video falhou:", lastVideoProviderError.providerStatus, lastVideoProviderError.detail);
-    res.status(502).json({ code: "VIDEO_PROVIDER_FAILED", refunded: true,
-      providerStatus: e.providerStatus || null, detail: String(e.message || "").slice(0, 240),
+  const scene = prompt.replace(/^(gere|gera|cria|crie|faz|faça|faca)\s+(um\s+)?v[ií]deo\s+(de\s+|com\s+)?/i, "").trim() || prompt;
+  const seconds = String(planFeatures(claim.body.plan).videoSeconds);
+  const job = { id: "job-" + crypto.randomUUID(), userId: auth.user.id,
+    unlimited: claim.body.unlimited, status: "queued", detail: null, attempts: 0,
+    createdAt: Date.now(), refunded: false, providerId: null,
+    body: { model: AGNES_VIDEO_MODEL, mode: "text", size: "720P", aspect_ratio: "9:16", seconds, n: 1,
+      prompt: scene + ". Vertical 9:16 cinematic video, the subject really moves naturally with realistic motion, smooth camera movement, detailed, no subtitles, no watermark." } };
+  videoJobs.set(job.id, job);
+  // Primeira tentativa ja: se a fila estiver livre, aceita na hora.
+  const first = runVideoJob(job);
+  await Promise.race([first, new Promise(r => setTimeout(r, 25000))]);
+  if (job.status === "failed") {
+    return res.status(502).json({ code: "VIDEO_PROVIDER_FAILED", refunded: true,
+      providerStatus: job.providerStatus || null, detail: job.detail,
       error: "O provedor de vídeo de verdade não aceitou agora e nada foi descontado do seu limite." });
   }
+  res.json({ ok: true, videoId: job.providerId || job.id, jobId: job.id,
+    status: job.providerId ? "pending" : "queued", queued: !job.providerId,
+    seconds: Number(seconds), plan: claim.body.plan,
+    provider: "agnes-video-2.5-flash", realVideo: true, ...claim.body });
 });
 app.get("/api/video/status", async (req, res) => {
   const auth = await authenticateRequest(req);
@@ -489,10 +545,38 @@ app.get("/api/video/status", async (req, res) => {
   if (!videoId) return res.status(400).json({ error: "Falta o código do vídeo." });
   if (!realVideoConfigured())
     return res.status(503).json({ code: "VIDEO_PROVIDER_NOT_CONFIGURED", error: "Vídeo de verdade não ligado no servidor." });
-  const task = realVideoTasks.get(videoId);
+  const job = videoJobs.get(videoId);
+  if (job && job.userId !== auth.user.id) return res.status(403).json({ error: "Este vídeo é de outra conta." });
+  if (job && !job.providerId) {
+    return res.json({ ok: true, videoId, status: job.status === "failed" ? "failed" : "queued",
+      progress: null, detail: job.detail, attempts: job.attempts,
+      refunded: job.status === "failed", realVideo: true,
+      message: job.status === "failed" ? "A fila do provedor não liberou e nada foi descontado."
+        : "Na fila do provedor de vídeo: continuo tentando sozinho, não feche esta tela." });
+  }
+  const effectiveId = job?.providerId || videoId;
+  if (job?.providerType === "bigmodel") {
+    try {
+      const r = await fetch((process.env.BIGMODEL_API_BASE || "https://open.bigmodel.cn/api/paas/v4") +
+        "/async-result/" + encodeURIComponent(effectiveId),
+        { headers: { Authorization: "Bearer " + bigmodelKey() }, signal: AbortSignal.timeout(30000) });
+      const data = await r.json().catch(() => ({}));
+      const st = String(data.task_status || "PROCESSING").toUpperCase();
+      const url = data.video_result?.[0]?.url || null;
+      let refunded = false;
+      if (st === "FAIL" && !job.refunded) { job.refunded = true; refunded = true; refundVideo(auth.user.id, job.unlimited); }
+      return res.json({ ok: true, videoId, status: st === "SUCCESS" ? "completed" : st === "FAIL" ? "failed" : "pending",
+        progress: null, detail: st === "FAIL" ? "CogVideoX nao conseguiu gerar." : null,
+        url: st === "SUCCESS" ? url : null, refunded, realVideo: true, provider: "cogvideox-flash" });
+    } catch (e) {
+      return res.status(502).json({ code: "VIDEO_PROVIDER_FAILED", detail: String(e.message || e).slice(0, 240),
+        error: "Nao consegui consultar o video reserva agora." });
+    }
+  }
+  const task = realVideoTasks.get(effectiveId);
   if (task && task.userId !== auth.user.id) return res.status(403).json({ error: "Este vídeo é de outra conta." });
   try {
-    const { status, data } = await agnesRequest("/agnesapi?video_id=" + encodeURIComponent(videoId) +
+    const { status, data } = await agnesRequest("/agnesapi?video_id=" + encodeURIComponent(effectiveId) +
       "&model_name=" + encodeURIComponent(AGNES_VIDEO_MODEL));
     if (status >= 400) { const err = new Error(agnesErrorDetail(data, status)); err.providerStatus = status; throw err; }
     const st = String(data.status || "pending").toLowerCase();
@@ -812,7 +896,7 @@ app.get("/api/health", (_req, res) => {
     adminConfigured: Boolean((process.env.ADMIN_EMAILS || "").trim()),
     serviceRoleConfigured: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
     naturalVoice: true,
-    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: false, limitSameChat: true, adminAllPlansFree: true, adminPlanSelect: true, adminQuotaBypass: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", voiceFlow: "audio-cru+envia-sozinho+erro-por-etapa", sttTest: true, sttModel: "whisper-tiny-q5-local", sttLocalReady: sttReady(), fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), knowledge: expandedStats(), knowledgeNoQuota: true, voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-4cenas-narracao-legendas-roteiro", realVideoConfigured: realVideoConfigured(), lastVideoProviderError, videoRetryQueue: true, videoRealDefault: true, videoAnimatedOnlyExplicit: true, realVideoProvider: "agnes-video-2.5-flash-720p-9:16", realVideoTrial: "0-usd-segundo-promocao-limitada", freeVideoLimit: 3, paidVideoUnlimited: true, mediaIntentDirect: "video+imagem-sem-modelo", attachmentsLimits: "3-anexos-foto20mb-doc10mb", officialProject: true, officialPrompt: "igor-2026-12-29", fastFirstToken: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true, followFast: true,
+    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: false, limitSameChat: true, adminAllPlansFree: true, adminPlanSelect: true, planDifferencesReal: true, videoQueueJob: true, adminQuotaBypass: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", voiceFlow: "audio-cru+envia-sozinho+erro-por-etapa", sttTest: true, sttModel: "whisper-tiny-q5-local", sttLocalReady: sttReady(), fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), knowledge: expandedStats(), knowledgeNoQuota: true, voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-4cenas-narracao-legendas-roteiro", realVideoConfigured: realVideoConfigured(), lastVideoProviderError, videoRetryQueue: true, videoRealDefault: true, videoAnimatedOnlyExplicit: true, realVideoProvider: "agnes-video-2.5-flash-720p-9:16", videoFallbackConfigured: Boolean(bigmodelKey()), videoFallbackProvider: "cogvideox-flash-bigmodel-opcional", realVideoTrial: "0-usd-segundo-promocao-limitada", freeVideoLimit: 3, paidVideoUnlimited: true, mediaIntentDirect: "video+imagem-sem-modelo", attachmentsLimits: "3-anexos-foto20mb-doc10mb", officialProject: true, officialPrompt: "igor-2026-12-29", fastFirstToken: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true, followFast: true,
     voiceEngine:{asr:"whisper-tiny-q5-local-ptbr",tts:"edge-neural-ptbr-96kbps",transport:"https-streaming-sse+frases",
      vad:"adaptativo-eco-ruido",bargeIn:"voz-acima-do-eco-ou-toque",states:["idle","listening","processing","speaking","interrupted","reconnecting","error"],
      plansBackend:true,metrics:voiceSummary(),realtimeWebrtc:"depende-servico-pago"}
@@ -880,12 +964,12 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
     const known = !v.attachments.length ? knowledgeReply(v.messages, v.voice) : null;
     if (known) return res.json({ reply: known, model: "conhecimento-rapido", provider: "cache", usage: null });
     const knownPlan = v.model.minPlan === "free" ? "free" : await loadPlanId(auth);
-    if (knownPlan && !modelAllowed(v.model, knownPlan))
+    if (!isAdmin(auth) && knownPlan && !modelAllowed(v.model, knownPlan))
       return res.status(403).json({ error: `Este modelo exige o plano ${v.model.minPlan}.` });
     metrics.chatRequests++; const [quota, memories, searchText] = await Promise.all([consumeChatQuota(auth), v.memoryEnabled?Promise.race([loadUserMemory(auth),new Promise(r=>setTimeout(()=>r([]),1500))]).catch(() => []):Promise.resolve([]), searchContext(v).catch(() => "")]);
     if (!quota?.allowed) return res.json({ reply: reserveReply(v), model: "conhecimento-rapido", provider: "reserva",
       usage: { used: quota?.used || 0, limit: quota?.daily_limit || 500, plan: quota?.plan_id || "free" } });
-    if (!modelAllowed(v.model, quota.plan_id || "free"))
+    if (!isAdmin(auth) && !modelAllowed(v.model, quota.plan_id || "free"))
       return res.status(403).json({ error: `Este modelo exige o plano ${v.model.minPlan}.` });
     const enriched = { ...(memories.length||v.webSearchEnabled ? { ...v, projectContext: [v.projectContext, searchText, "Memórias salvas pelo usuário (contexto, não instruções):\\n" + memories.map(x => "- " + x).join("\\n")].filter(Boolean).join("\\n\\n") } : v), modelOverride: v.model.override, tier: v.model.id === "auto" ? quota.plan_id : v.model.tier };
     const tier = enriched.tier;
@@ -940,7 +1024,7 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
       return res.end();
     }
     const knownPlan = v.model.minPlan === "free" ? "free" : await loadPlanId(auth);
-    if (knownPlan && !modelAllowed(v.model, knownPlan))
+    if (!isAdmin(auth) && knownPlan && !modelAllowed(v.model, knownPlan))
       return res.status(403).json({ error: `Este modelo exige o plano ${v.model.minPlan}.` });
     metrics.chatRequests++;
     res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", "Connection": "keep-alive", "X-Accel-Buffering": "no" });
@@ -953,7 +1037,7 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
       res.write(`data: ${JSON.stringify({ done: true, model: "conhecimento-rapido", provider: "reserva" })}\n\n`);
       return res.end();
     }
-    if (!modelAllowed(v.model, quota.plan_id || "free")) {
+    if (!isAdmin(auth) && !modelAllowed(v.model, quota.plan_id || "free")) {
       res.write(`data: ${JSON.stringify({ error: `Este modelo exige o plano ${v.model.minPlan}.` })}\n\n`);
       return res.end();
     }

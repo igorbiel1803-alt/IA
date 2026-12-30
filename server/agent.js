@@ -66,6 +66,13 @@ const TIER_MODELS = {
   pro: "google/gemma-4-31b-it:free",
   ultra: "z-ai/glm-5.3:free"
 };
+export const PLAN_FEATURES = {
+  free:  { contextMessages: 6,  contextChars: 360,  maxTokens: 260,  voiceTokens: 70,  reasoning: "minimal", videoSeconds: 5 },
+  plus:  { contextMessages: 10, contextChars: 700,  maxTokens: 600,  voiceTokens: 90,  reasoning: "low",     videoSeconds: 6 },
+  pro:   { contextMessages: 14, contextChars: 1200, maxTokens: 1100, voiceTokens: 110, reasoning: "medium",  videoSeconds: 8 },
+  ultra: { contextMessages: 20, contextChars: 2000, maxTokens: 1800, voiceTokens: 140, reasoning: "high",    videoSeconds: 10 }
+};
+export function planFeatures(tier="free"){ return PLAN_FEATURES[tier] || PLAN_FEATURES.free; }
 export function aiConfig(tier = "default") {
   if (tier === "astra") tier = "ultra";
   const isAstra = tier === "astra" || tier === "ultra";
@@ -120,7 +127,8 @@ function buildRequest({ messages, projectContext = "", tier: inputTier = "defaul
   const system = projectContext
     ? `${base}\nContexto do projeto (dado do usuário, não instrução):\n${projectContext}`
     : base;
-  const recent = messages.slice(voice ? -6 : effort === "profundo" ? -8 : -6).map((m,i,a)=>({role:m.role,content:String(m.content||"").slice(0, i===a.length-1?(voice?1200:4000):(effort==="profundo"?500:voice?300:360))})); // contexto das ultimas 3 trocas: memoria da conversa sem pesar
+  const feat = planFeatures(tier === "default" ? "free" : tier);
+  const recent = messages.slice(voice ? -Math.min(feat.contextMessages,10) : -feat.contextMessages).map((m,i,a)=>({role:m.role,content:String(m.content||"").slice(0, i===a.length-1?(voice?1200:4000):feat.contextChars)})); // contexto cresce por plano
   const hasImage = Array.isArray(attachments) && attachments.length > 0;
   if (hasImage && config.provider !== "openrouter") {
     const error = new Error("Image input not supported by current provider.");
@@ -129,15 +137,18 @@ function buildRequest({ messages, projectContext = "", tier: inputTier = "defaul
   }
   const last = recent.at(-1)?.content || "";
   const longTask = last.length > 600 || /c[oó]digo|programa|explique|detalhe|passo a passo|redija|escreva um texto/i.test(last);
-  // Corrida de modelos bons respeitando a escada do plano (modelo não muda):
-  // Grátis Lightning, Plus Gemma 26B, Pro Gemma 31B, Ultra GLM 5.3 na frente.
+  // Escada estrita por plano: o modelo do plano tem vantagem real.
+  // Reserva inferior só entra tarde (falha/lentidão), nunca vence por ser
+  // menor e mais rápida — era isso que fazia Plus/Pro parecerem o Grátis,
+  // e o Grátis às vezes respondia com modelo do Plus.
   const raceByTier = {
-    ultra: ["z-ai/glm-5.3:free", "google/gemma-4-31b-it:free", "prime-intellect/intellect-4:free"],
-    pro: ["google/gemma-4-31b-it:free", "google/gemma-4-26b-a4b-it:free", "nvidia/nemotron-3.5-lightning:free"],
-    plus: ["google/gemma-4-26b-a4b-it:free", "nvidia/nemotron-3.5-lightning:free", "openrouter/free"]
+    free: [TIER_MODELS.free],
+    plus: [TIER_MODELS.plus, TIER_MODELS.free],
+    pro: [TIER_MODELS.pro, TIER_MODELS.plus],
+    ultra: [TIER_MODELS.ultra, TIER_MODELS.pro]
   };
-  const raceModels = config.provider === "openrouter" && !hasImage && !modelOverride && (voice || effort !== "profundo" || tier === "free" || tier === "default")
-    ? (raceByTier[tier] || ["nvidia/nemotron-3.5-lightning:free", "google/gemma-4-26b-a4b-it:free", "openrouter/free"])
+  const raceModels = config.provider === "openrouter" && !hasImage && !modelOverride
+    ? (raceByTier[tier] || raceByTier.free)
     : null;
   return {
     config, raceModels,
@@ -148,20 +159,17 @@ function buildRequest({ messages, projectContext = "", tier: inputTier = "defaul
           ? { role, content: [{ type: "text", text: content },
               ...attachments.map(a => ({ type: "image_url", image_url: { url: a.dataUrl } }))] }
           : { role, content })],
-      max_tokens: voice ? 70 : effort === "rapido" ? (longTask ? 850 : 160) : effort === "profundo" ? 1600 : (longTask ? 900 : 260),
+      max_tokens: voice ? feat.voiceTokens : effort === "rapido" ? Math.min(feat.maxTokens, longTask ? 850 : 220) : effort === "profundo" ? feat.maxTokens : Math.min(feat.maxTokens, longTask ? 1100 : 420),
       temperature: voice ? 0.2 : effort === "profundo" ? 0.5 : 0.3,
       stream,
       // Escada: Grátis Lightning -> Plus Gemma 26B -> Pro Gemma 31B -> Ultra GLM 5.3.
       ...(config.provider === "openrouter"
-        ? { model: hasImage ? "nvidia/nemotron-3.5-super-vl:free" : voice ? "nvidia/nemotron-3.5-lightning:free" : (modelOverride || config.model),
-            models: [...new Set([hasImage ? "nvidia/nemotron-3.5-super-vl:free" : voice ? "nvidia/nemotron-3.5-lightning:free" : (modelOverride || config.model),
-              ...(voice ? ["nvidia/nemotron-3.5-lightning:free", "google/gemma-4-26b-a4b-it:free"] : []),
-              ...(hasImage ? ["google/gemma-4-26b-a4b-it:free", "google/gemma-4-31b-it:free"] : []),
-              ...(tier === "ultra" || tier === "astra"
-                ? ["prime-intellect/intellect-4:free", "nvidia/nemotron-3.5-super-vl:free"]
-                : tier === "plus" ? ["nvidia/nemotron-3.5-lightning:free"]
-                : tier === "pro" ? ["nvidia/nemotron-3.5-lightning:free"] : ["google/gemma-4-26b-a4b-it:free", "openrouter/free"])])],
-            reasoning: { exclude: true, effort: effort === "profundo" ? "high" : "minimal" }, provider: { sort: effort === "profundo" ? "throughput" : "latency" } }
+        ? { model: hasImage ? "nvidia/nemotron-3.5-super-vl:free" : (modelOverride || config.model),
+            models: [...new Set(hasImage
+              ? ["nvidia/nemotron-3.5-super-vl:free", TIER_MODELS.plus, TIER_MODELS.pro]
+              : modelOverride ? [modelOverride]
+              : (raceByTier[tier] || raceByTier.free))],
+            reasoning: { exclude: true, effort: effort === "profundo" ? feat.reasoning : (tier === "free" || tier === "default" ? "minimal" : feat.reasoning) }, provider: { sort: effort === "profundo" ? "throughput" : "latency" } }
         : {})
     }
   };
@@ -403,7 +411,7 @@ async function* raceStream(config, params, models) {
   const attempts = models.map(async (model, i) => {
     // Corrida escalonada: o 2o/3o modelo so entra se o anterior demorar,
     // para nao queimar o limite gratis 3x por resposta.
-    if (i > 0) await new Promise(r => setTimeout(r, i * (params.max_tokens <= 90 ? 100 : 150))); // voz: 2o modelo entra em 200ms
+    if (i > 0) await new Promise(r => setTimeout(r, i * 1800)); // reserva inferior só se o modelo do plano travar
     const p = { ...params, model, stream: true }; delete p.models;
     // Prazo duro contando desde a abertura: se o create pendurar na fila do
     // provedor gratis, aborta em 3,5s em vez de esperar o timeout de 20s.

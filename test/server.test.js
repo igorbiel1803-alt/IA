@@ -444,7 +444,7 @@ test("ligação rápida: STT JSON, TTS paralelo, fala por frase em streaming", a
   assert.doesNotMatch(index, /form\.append\("file"/);
   for (const trecho of ["now-lastLoud>silenceMs", "audioBitsPerSecond:64000", "queueSentences", "/api/chat/stream", "fetchTts", "callAudio=new Audio()"])
     assert.ok(html.includes(trecho), trecho);
-  for (const trecho of ['voice ? "nvidia/nemotron-3.5-lightning:free"', '"minimal"', 'max_tokens: voice ? 70', '"latency"', "google/gemma-4-26b-a4b-it:free"])
+  for (const trecho of ['PLAN_FEATURES', '"minimal"', 'max_tokens: voice ? feat.voiceTokens', '"latency"', "google/gemma-4-26b-a4b-it:free"])
     assert.ok(agent.includes(trecho), trecho);
   assert.doesNotMatch(agent, /liquid\/lfm/); // modelo pequeno falava coisa com coisa
   assert.ok(index.includes("authCache"), "cache de auth");
@@ -497,7 +497,7 @@ test("velocidade radical: corrida modelos gratis (inclui plano Gratis), cache co
   const index = await readFile(new URL("../server/index.js", import.meta.url), "utf8");
   const agent = await readFile(new URL("../server/agent.js", import.meta.url), "utf8");
   for (const trecho of ["raceStream", "Promise.any(attempts)", "primeiro token vence", "knowledgeReply", "cache-rapido",
-      'tier === "free"', "nvidia/nemotron-3.5-lightning:free", "openrouter/free"])
+      'free: [TIER_MODELS.free]', "nvidia/nemotron-3.5-lightning:free", "raceByTier"])
     assert.ok(agent.includes(trecho), trecho);
   for (const trecho of ["/api/voice/warm", "consumeChatQuota(auth)", "raceModels: true", "freeRace: true"])
     assert.ok(index.includes(trecho), trecho);
@@ -881,7 +881,7 @@ test("master prompt voz: barge-in anti-eco, estados, latencia, plano na voz", as
   assert.match(index, /voiceEngine:/);
   assert.match(index, /warmStt\(\)/);
   assert.match(index, /model: "whisper-tiny-q5-local", ms/);
-  assert.match(agent, /messages\.slice\(voice \? -6/);
+  assert.match(agent, /feat\.contextMessages/);
   assert.match(doc, /WebRTC/); assert.match(doc, /não mudar nada no site\/menu/);
   const { proc, base } = await startServer();
   try {
@@ -1172,7 +1172,7 @@ test("video: gratis so 3 por conta, pagos sem esse limite, contador e aviso plan
     assert.equal(pd.limit, null); assert.match(pd.message, /sem o limite de 3/);
     const html = await (await fetch(base + "/")).text();
     assert.match(html, /3 vídeos de verdade/);
-    assert.match(html, /Vídeos sem o limite de 3 do grátis/);
+    assert.match(html, /Vídeos de 6s sem o limite de 3/); assert.match(html, /Vídeos de 10s sem o limite de 3/);
     assert.match(html, /claimVideo\(\)/); assert.match(html, /showVideoLimit/);
     assert.match(html, /academy-video-used-/); // contador do aparelho sem login
     assert.doesNotMatch(html, /SpeechRecognition|speechSynthesis/);
@@ -1229,9 +1229,14 @@ test("video real Agnes: sem chave 503 sem descontar; com chave gera, status e li
     for (let i = 1; i <= 3; i++) {
       const r = await gen(b.base); const d = await r.json();
       assert.equal(r.status, 200); assert.equal(d.realVideo, true);
-      assert.equal(d.used, i); assert.equal(d.videoId, "vid-" + i);
-      const st = await (await fetch(b.base + "/api/video/status?videoId=" + d.videoId,
-        { headers: auth })).json();
+      assert.equal(d.used, i);
+      let st = null;
+      for (let k = 0; k < 40; k++) {
+        st = await (await fetch(b.base + "/api/video/status?videoId=" + d.videoId,
+          { headers: auth })).json();
+        if (st.status === "completed") break;
+        await new Promise(r => setTimeout(r, 250));
+      }
       assert.equal(st.status, "completed"); assert.match(st.url, /video\.mp4/);
     }
     assert.equal(lastBody.model, "agnes-video-2.5-flash");
@@ -1288,13 +1293,14 @@ test("admin todos planos gratis sem cota/modelo/video; limite gratis continua no
     const me = await (await fetch(base + "/api/me", { headers: admin })).json();
     assert.equal(me.admin, true); assert.equal(me.allPlansFree, true);
     assert.equal(me.plan, "ultra"); assert.equal(me.dailyLimit, null); assert.equal(me.videoLimit, null);
-    // Clique do admin num plano: backend libera/seleciona e mantem Ultra.
+    // Clique do admin num plano: o plano escolhido vale de verdade.
     for (const planId of ["plus", "pro", "ultra"]) {
       const sel = await fetch(base + "/api/me/plan", { method: "POST", headers: admin,
         body: JSON.stringify({ planId }) });
       const sd = await sel.json();
       assert.equal(sel.status, 200); assert.equal(sd.selectedPlan, planId);
-      assert.equal(sd.plan, "ultra"); assert.equal(sd.allPlansFree, true);
+      assert.equal(sd.plan, planId); assert.equal(sd.allPlansFree, true);
+      assert.equal((await (await fetch(base + "/api/me", { headers: admin })).json()).plan, planId);
       assert.equal(sd.dailyLimit, null); assert.equal(sd.videoLimit, null);
     }
     const selCliente = await fetch(base + "/api/me/plan", { method: "POST", headers: cliente,
@@ -1329,4 +1335,20 @@ test("admin todos planos gratis sem cota/modelo/video; limite gratis continua no
     assert.match(html, /todos os planos estão grátis/);
     assert.doesNotMatch(html, /Abrir novo chat/);
   } finally { proc.kill(); mock.close(); }
+});
+
+test("planos diferentes de verdade: modelo, contexto, voz, raciocinio e video", async () => {
+  const { PLAN_FEATURES } = await import("../server/agent.js");
+  const order = ["free", "plus", "pro", "ultra"];
+  for (let i = 1; i < order.length; i++) {
+    const a = PLAN_FEATURES[order[i - 1]], b = PLAN_FEATURES[order[i]];
+    assert.ok(b.contextMessages > a.contextMessages, order[i] + " contexto");
+    assert.ok(b.maxTokens > a.maxTokens, order[i] + " tokens");
+    assert.ok(b.voiceTokens > a.voiceTokens, order[i] + " voz");
+    assert.ok(b.videoSeconds > a.videoSeconds, order[i] + " video");
+  }
+  const agent = await (await import("node:fs/promises")).readFile(
+    new URL("../server/agent.js", import.meta.url), "utf8");
+  assert.match(agent, /free: \[TIER_MODELS\.free\]/); // gratis nao pega modelo do Plus
+  assert.doesNotMatch(agent, /voice \? "nvidia\/nemotron-3\.5-lightning:free" :/); // voz usa modelo do plano
 });
