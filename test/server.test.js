@@ -1226,6 +1226,9 @@ test("video real Agnes: sem chave 503 sem descontar; com chave gera, status e li
     const h = await (await fetch(b.base + "/api/health")).json();
     assert.equal(h.realVideoConfigured, true);
     assert.match(h.realVideoProvider, /agnes-video-2\.5-flash/);
+    assert.match(h.videoQueuePersistent, /45min/);
+    const lost = await fetch(b.base + "/api/video/status?videoId=job-perdido", { headers: auth });
+    assert.equal(lost.status, 404); assert.equal((await lost.json()).code, "VIDEO_JOB_NOT_FOUND");
     for (let i = 1; i <= 3; i++) {
       const r = await gen(b.base); const d = await r.json();
       assert.equal(r.status, 200); assert.equal(d.realVideo, true);
@@ -1249,6 +1252,7 @@ test("video real Agnes: sem chave 503 sem descontar; com chave gera, status e li
     assert.equal(agnesCalls, 4); // 1 fila cheia 503 + retry + 3 videos; bloqueado nao chama
     const html = await (await fetch(b.base + "/")).text();
     assert.doesNotMatch(html, /chave-de-teste/); // chave nunca vai ao navegador
+    assert.match(html, /ia-video-pending/); assert.match(html, /Retomando seu vídeo/);
   } finally { b.proc.kill(); mock.close(); }
 });
 

@@ -1440,7 +1440,10 @@ function showVideoLimit(msg){
 /* Vídeo IA de verdade: servidor chama Agnes Video 2.5 Flash (720P 9:16,
    personagem se mexendo). A chave fica só no servidor. Se ainda não foi
    ligada, avisa sem descontar e oferece o animado só se a pessoa quiser. */
-async function makeVideo(text){
+const VIDEO_PENDING_KEY='ia-video-pending';
+function videoPendingSave(text,videoId,claim){try{localStorage.setItem(VIDEO_PENDING_KEY,JSON.stringify({text,videoId,at:Date.now(),unlimited:!!claim?.unlimited,used:claim?.used,remaining:claim?.remaining}));}catch(e){}}
+function videoPendingClear(){try{localStorage.removeItem(VIDEO_PENDING_KEY);}catch(e){}}
+async function makeVideo(text,resumeId){
  /* Sessão pode ainda estar restaurando ao abrir a página: confere de
     verdade antes de dizer que não está logado. Vídeo real é o padrão;
     animado (fotos) só quando a pessoa pede "vídeo animado". */
@@ -1451,7 +1454,7 @@ async function makeVideo(text){
   history.push({role:'assistant',content:box.textContent});persistMessage('assistant',box.textContent).catch(()=>{});
   chat.scrollTop=chat.scrollHeight;return;
  }
- const box=add('assistant','Gerando seu vídeo de verdade, com o personagem se mexendo… pode levar alguns minutos.');
+ const box=add('assistant',resumeId?'Retomando seu vídeo de verdade que ficou na fila…':'Gerando seu vídeo de verdade, com o personagem se mexendo… pode levar alguns minutos. Pode fechar e voltar: o pedido fica salvo neste aparelho.');
  const setStatus=t=>{const b=box.querySelector('.msg-body');if(b)b.textContent=t;else box.textContent=t;};
  const offerAnimated=msg=>{
   box.className='msg error';setStatus(msg+' Não fiz vídeo animado.');
@@ -1461,22 +1464,29 @@ async function makeVideo(text){
   history.push({role:'assistant',content:msg});persistMessage('assistant',msg).catch(()=>{});};
  let claim=null;
  try{
-  const r=await fetch('/api/video/generate',{method:'POST',headers:await authHeaders(),
-   body:JSON.stringify({prompt:text,deviceUsed:videoDeviceUsed()})});
-  const d=await r.json().catch(()=>({}));
-  if(r.status===429){box.remove();showVideoLimit(d.error);return;}
-  if(!r.ok)return offerAnimated((d.error||'Não consegui gerar o vídeo de verdade agora.')+(d.detail?' Detalhe do provedor: '+d.detail:''));
+  let d;
+  if(resumeId){let saved={};try{saved=JSON.parse(localStorage.getItem(VIDEO_PENDING_KEY)||'{}');}catch(e){}d={ok:true,videoId:resumeId,unlimited:!!saved.unlimited,used:saved.used??videoDeviceUsed(),remaining:saved.remaining??Math.max(0,3-videoDeviceUsed())};}
+  else{
+   const r=await fetch('/api/video/generate',{method:'POST',headers:await authHeaders(),
+    body:JSON.stringify({prompt:text,deviceUsed:videoDeviceUsed()})});
+   d=await r.json().catch(()=>({}));
+   if(r.status===429){box.remove();videoPendingClear();showVideoLimit(d.error);return;}
+   if(!r.ok)return offerAnimated((d.error||'Não consegui gerar o vídeo de verdade agora.')+(d.detail?' Detalhe do provedor: '+d.detail:''));
+   videoPendingSave(text,d.videoId,d);
+  }
   claim=d;if(!d.unlimited)videoDeviceSet(d.used);
   if(d.message)setStatus(d.message+' Gerando seu vídeo de verdade, com o personagem se mexendo…');
   const started=Date.now();let statusErrors=0;
-  while(Date.now()-started<13*60*1000){
+  while(Date.now()-started<50*60*1000){
    await new Promise(res=>setTimeout(res,3000));
    const sr=await fetch('/api/video/status?videoId='+encodeURIComponent(d.videoId),{headers:await authHeaders()});
    const sd=await sr.json().catch(()=>({}));
-   if(!sr.ok){statusErrors++;if(statusErrors>=5)return offerAnimated(sd.error||'Não consegui consultar o vídeo de verdade no provedor.');continue;}
+   if(sr.status===404&&sd.code==='VIDEO_JOB_NOT_FOUND'&&!resumeId){box.remove();return makeVideo(text);}
+   if(sr.status===404&&sd.code==='VIDEO_JOB_NOT_FOUND'){videoPendingClear();box.remove();return makeVideo(text);}
+   if(!sr.ok){statusErrors++;if(statusErrors>=10)return offerAnimated(sd.error||'Não consegui consultar o vídeo de verdade no provedor.');continue;}
    statusErrors=0;
    if(sd.status==='completed'&&!sd.url)return offerAnimated('O provedor terminou o vídeo, mas não devolveu o arquivo. Nada foi descontado do seu limite.');
-   if(sd.status==='completed'&&sd.url){
+   if(sd.status==='completed'&&sd.url){videoPendingClear();try{if(window.Notification&&Notification.permission==='granted')new Notification('Seu vídeo de verdade ficou pronto');}catch(e){}
     setStatus('Seu vídeo de verdade está pronto: vertical 9:16, 720P, personagem se mexendo. '+
      (claim.unlimited?'Plano pago: vídeos sem o limite de 3 do grátis.':'Vídeo '+claim.used+' de 3 do plano grátis. Restam '+claim.remaining+'.'));
     const v=document.createElement('video');v.className='gen';v.src=sd.url;v.controls=true;v.playsInline=true;v.loop=true;
@@ -1487,18 +1497,28 @@ async function makeVideo(text){
     history.push({role:'assistant',content:msg});persistMessage('assistant',msg).catch(()=>{});
     chat.scrollTop=chat.scrollHeight;return;
    }
-   if(sd.status==='failed'||sd.status==='error'){
+   if(sd.status==='failed'||sd.status==='error'){videoPendingClear();
     if(claim&&!claim.unlimited)videoDeviceSet(Math.max(0,videoDeviceUsed()-1));
     return offerAnimated('O provedor não conseguiu gerar esse vídeo e nada foi descontado do seu limite.'+(sd.detail?' Detalhe do provedor: '+sd.detail:''));
    }
    const secs=Math.round((Date.now()-started)/1000);
-   setStatus(sd.status==='queued'?'Na fila do provedor de vídeo… '+secs+'s. Continuo tentando sozinho, não feche esta tela.':'Gerando seu vídeo de verdade… '+secs+'s'+(sd.progress?' · '+sd.progress+'%':'')+'. Não feche esta tela.');
+   setStatus(sd.status==='queued'?'Na fila do provedor de vídeo… '+secs+'s, tentativa '+(sd.attempts||'')+'. Continuo tentando sozinho por até 45 minutos. Pode fechar e voltar que eu retomo.':'Gerando seu vídeo de verdade… '+secs+'s'+(sd.progress?' · '+sd.progress+'%':'')+'. Não feche esta tela.');
   }
   return offerAnimated('O vídeo de verdade demorou demais e eu parei de esperar. Se ele terminar no provedor, peça de novo mais tarde.');
  }catch(e){
   return offerAnimated('Não consegui falar com o servidor de vídeo agora: '+(e.message||e)+'.');
  }
 }
+let videoResumeTried=false;
+setInterval(async()=>{
+ if(videoResumeTried)return;
+ let pending=null;try{pending=JSON.parse(localStorage.getItem(VIDEO_PENDING_KEY)||'null');}catch(e){}
+ if(!pending||!pending.text||!pending.videoId){videoResumeTried=true;return;}
+ if(Date.now()-Number(pending.at||0)>55*60*1000){videoPendingClear();videoResumeTried=true;return;}
+ if(!authSession&&authClient){try{const {data}=await authClient.auth.getSession();authSession=data.session;}catch(e){}}
+ if(!authSession)return;
+ videoResumeTried=true;makeVideo(pending.text,pending.videoId);
+},4000);
 async function makeAnimatedVideo(text){
  const scenes=videoScript(text);
  const box=add('assistant','Montando o roteiro e gerando as 4 cenas do vídeo… pode levar alguns segundos.');
