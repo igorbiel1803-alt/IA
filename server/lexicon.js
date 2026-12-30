@@ -27,7 +27,7 @@ export const BASE_WORDS = [...new Set(Object.values(VOCAB).flat())];
 
 // Correções de transcrição: o que o ouvido costuma trocar -> o que a pessoa quis dizer.
 export const CORRECTIONS = new Map(Object.entries({
-  beve: "bem", "tudo beve": "tudo bem", "tudo bein": "tudo bem", "tu do bem": "tudo bem",
+  beve: "bem", bel: "bem", bein: "bem", "tudo beve": "tudo bem", "tudo bel": "tudo bem", "tudo bein": "tudo bem", "tudo ben": "tudo bem", "tudo beem": "tudo bem", "tudo bemm": "tudo bem", "tudo be": "tudo bem", "tudo bom": "tudo bem", "tudo tranquilo": "tudo bem", "tudo certo": "tudo bem", "tudo joia": "tudo bem", "tudo jóia": "tudo bem", "tu do bem": "tudo bem", "tudobem": "tudo bem",
   "chat ept": "ChatGPT", "chat apt": "ChatGPT", "jate pete": "ChatGPT", "chat gpt": "ChatGPT",
   "ia academi": "IA Academy AI", iacademy: "IA Academy AI", "ia quedeme": "IA Academy AI",
   "academia e artes": "IA Academy AI", uatsap: "WhatsApp", "whats ap": "WhatsApp", zap: "WhatsApp",

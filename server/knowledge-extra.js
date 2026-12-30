@@ -22,8 +22,8 @@ const GREET = {
   "bom dia": ["Bom dia! Tudo bem, e como você tá? Como posso te ajudar hoje?", "Bom dia! Que seu dia seja ótimo. Pode falar, o que vamos fazer?"],
   "boa tarde": ["Boa tarde! Tudo bem, e como você tá? Como posso ajudar?", "Boa tarde! Pode falar, estou aqui."],
   "boa noite": ["Boa noite! Tudo bem, e como você tá? Como posso te ajudar?", "Boa noite! Pode falar, pode perguntar."],
-  "tudo bem": ["Tudo bem, e como você tá?", "Tudo bem por aqui! Tudo bem, e como você tá?",
-               "Tudo bem! E aí, tudo bem, e como você tá?"],
+  "tudo bem": ["Tudo bem também! E você, como você tá?", "Tudo bem por aqui! E você, como você tá?",
+               "Tudo bem também! E aí, como você tá?"],
   "como voce ta": ["Estou bem, pronta pra ajudar! E você, como tá?", "Tudo certo por aqui. E você?"],
   "como voce esta": ["Estou bem! Tudo bem, e como você tá?", "Muito bem. Tudo bem, e como você tá?"],
   "como vai": ["Vou bem! E você, como vai?", "Tudo bem por aqui. E com você?"],
@@ -66,7 +66,7 @@ const SMALLTALK = [
   [/^(voce conhece o igor|quem e o igor)$/, "Conheço: o Igor é quem me criou. Sou a IA Academy AI, feita por ele."],
   [/^(voce e o chatgpt|voce e chatgpt|voce e igual ao chatgpt)$/, "Não sou o ChatGPT: sou a IA Academy AI, criada pelo Igor. Funciono de um jeito parecido, conversando e respondendo, mas sou outro programa."],
   [/^(voce e gratis|e gratis|posso usar gratis|quanto custa voce)$/, "Pode usar grátis no plano Grátis. Os planos pagos são Plus R$ 29,90, Pro R$ 59,90 e Ultra R$ 99,90 por mês, com modelos mais fortes."],
-  [/^(tem limite|qual o limite|limite gratis|acabou meu limite)$/, "O plano Grátis tem limite diário do modelo, porque ele roda em provedor gratuito. Perguntas comuns eu respondo na hora pelo conhecimento rápido, sem gastar esse limite. Se o limite acabar, abra um novo chat que eu continuo ajudando no que der."],
+  [/^(tem limite|qual o limite|limite gratis|acabou meu limite)$/, "O plano Grátis tem limite diário do modelo, porque ele roda em provedor gratuito. Perguntas comuns eu respondo na hora pelo conhecimento rápido, sem gastar esse limite. Se o limite do provedor acabar, continue neste mesmo chat que eu sigo ajudando pelo conhecimento rápido."],
   [/^(voce lembra de mim|voce lembra da nossa conversa)$/, "Lembro do que está nesta conversa e do que você salvou na memória aqui do site. Pode continuar de onde paramos."]
 ];
 

@@ -99,8 +99,12 @@ function isAdmin(auth) {
   const emails = (process.env.ADMIN_EMAILS || "").split(",").map(v => v.trim().toLowerCase()).filter(Boolean);
   return Boolean(auth?.user?.email && emails.includes(auth.user.email.toLowerCase()));
 }
+// Administrador (dono): todos os planos grátis, sem cota de mensagens,
+// sem trava de modelo e sem limite de vídeos. Vale só para ADMIN_EMAILS.
+function effectivePlanId(auth, planId) { return isAdmin(auth) ? "ultra" : (planId || "free"); }
 const planCache=new Map();
 async function loadPlanId(auth, fresh=false) {
+  if (isAdmin(auth)) return "ultra"; // admin: todos os planos liberados
   const ck=auth?.user?.id; if(fresh&&ck)planCache.delete(ck); const hit=ck&&planCache.get(ck);
   if(hit&&hit.exp>Date.now())return hit.plan;
   try {
@@ -161,6 +165,7 @@ async function loadUserMemory(auth) {
 }
 
 async function consumeChatQuota(auth) {
+  if (isAdmin(auth)) return { allowed: true, used: 0, daily_limit: null, plan_id: "ultra", admin: true };
   const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/consume_chat_quota`, {
     method: "POST",
     headers: {
@@ -325,7 +330,9 @@ app.get("/api/models", (_req, res) => {
 app.get("/api/me", async (req, res) => {
   const auth = await authenticateRequest(req);
   if (!auth) return res.status(401).json({ error: "Entre na sua conta." });
-  res.json({ email: auth.user.email || null, plan: await loadPlanId(auth), admin: isAdmin(auth) });
+  const admin = isAdmin(auth);
+  res.json({ email: auth.user.email || null, plan: await loadPlanId(auth), admin,
+    allPlansFree: admin, dailyLimit: admin ? null : undefined, videoLimit: admin ? null : undefined });
 });
 
 // Vídeo no plano grátis: só 3 por conta. Pagos (Plus/Pro/Ultra) sem esse
@@ -337,8 +344,9 @@ const FREE_VIDEO_LIMIT = 3;
 const videoUsedMemory = new Map(); // userId -> usados (reserva até persistir)
 const videoClaimLock = new Set();
 async function videoQuotaState(auth, deviceUsed = 0) {
-  const plan = (await loadPlanId(auth, true)) || "free"; // plano recem-liberado vale ja
-  const unlimited = isAdmin(auth) || (PLAN_RANK[plan] ?? 0) > 0;
+  const admin = isAdmin(auth);
+  const plan = effectivePlanId(auth, (await loadPlanId(auth, true)) || "free"); // plano recem-liberado vale ja
+  const unlimited = admin || (PLAN_RANK[plan] ?? 0) > 0;
   let historyUsed = 0;
   try {
     const rows = await supabaseUserRequest(auth,
@@ -348,7 +356,7 @@ async function videoQuotaState(auth, deviceUsed = 0) {
   } catch { /* histórico fora do ar: memória + aparelho seguram o limite */ }
   const used = Math.max(historyUsed, videoUsedMemory.get(auth.user.id) || 0,
     Math.min(FREE_VIDEO_LIMIT, Math.max(0, Number(deviceUsed) || 0)));
-  return { plan, unlimited, used, limit: unlimited ? null : FREE_VIDEO_LIMIT,
+  return { plan, admin, allPlansFree: admin, unlimited, used, limit: unlimited ? null : FREE_VIDEO_LIMIT,
     remaining: unlimited ? null : Math.max(0, FREE_VIDEO_LIMIT - used) };
 }
 app.get("/api/video/quota", async (req, res) => {
@@ -368,7 +376,8 @@ async function claimVideoQuota(auth, deviceUsed) {
     const used = state.unlimited ? state.used : state.used + 1;
     if (!state.unlimited) videoUsedMemory.set(auth.user.id, used);
     return { status: 200, body: { ...state, used, remaining: state.unlimited ? null : FREE_VIDEO_LIMIT - used,
-      message: state.unlimited ? "Plano pago: vídeos sem o limite de 3 do grátis."
+      message: state.admin ? "Administrador: todos os planos grátis, vídeos sem limite."
+        : state.unlimited ? "Plano pago: vídeos sem o limite de 3 do grátis."
         : `Vídeo ${used} de ${FREE_VIDEO_LIMIT} do plano grátis. Restam ${FREE_VIDEO_LIMIT - used}.` } };
   } finally { videoClaimLock.delete(auth.user.id); }
 }
@@ -765,6 +774,7 @@ app.get("/api/config", (_req, res) => {
 const chatLimiter = rateLimit({
   windowMs: 60 * 1000,
   limit: 60,
+  skip: async req => isAdmin(await authenticateRequest(req)), // admin sem limite
   standardHeaders: "draft-7",
   legacyHeaders: false,
   message: { error: "Muitas solicitações em pouco tempo. Aguarde um minuto e tente novamente." }
@@ -791,7 +801,7 @@ app.get("/api/health", (_req, res) => {
     adminConfigured: Boolean((process.env.ADMIN_EMAILS || "").trim()),
     serviceRoleConfigured: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
     naturalVoice: true,
-    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", voiceFlow: "audio-cru+envia-sozinho+erro-por-etapa", sttTest: true, sttModel: "whisper-tiny-q5-local", sttLocalReady: sttReady(), fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), knowledge: expandedStats(), knowledgeNoQuota: true, voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-4cenas-narracao-legendas-roteiro", realVideoConfigured: realVideoConfigured(), lastVideoProviderError, videoRetryQueue: true, videoRealDefault: true, videoAnimatedOnlyExplicit: true, realVideoProvider: "agnes-video-2.5-flash-720p-9:16", realVideoTrial: "0-usd-segundo-promocao-limitada", freeVideoLimit: 3, paidVideoUnlimited: true, mediaIntentDirect: "video+imagem-sem-modelo", attachmentsLimits: "3-anexos-foto20mb-doc10mb", officialProject: true, officialPrompt: "igor-2026-12-29", fastFirstToken: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true, followFast: true,
+    voiceProvider: "edge-tts-only", voiceEdgeOnly: true, bestFreeVoice: "edge-neural-ptbr", limitNewChat: false, limitSameChat: true, adminAllPlansFree: true, adminQuotaBypass: true, defaultVoice: "francisca", voiceProsody: "edge-96kbps-pausas-naturais", voiceFixed: "fila-serial+retry+sem-corte", voiceFlow: "audio-cru+envia-sozinho+erro-por-etapa", sttTest: true, sttModel: "whisper-tiny-q5-local", sttLocalReady: sttReady(), fastVoice: true, raceModels: true, freeRace: true, voiceUi: "fullscreen-orb-bargein", garbledSpeech: true, voiceModel: "corrida:nemotron-lightning+gemma-26b+openrouter-free", textFirst: true, voiceDefaultOff: true, menuRestored: true, fastText: true, ultraFast: true, answerCache: true, voiceGuaranteed: true, voiceTest: true, voiceNoGoogle: true, micNoGoogle: true, farHearing: true, lexicon: lexiconStats(), knowledge: expandedStats(), knowledgeNoQuota: true, voiceFast: "silencio-adaptativo+stt-paralelo+tts-cache", hearing: "far-mic-agc-noise-echo-adaptive-vad", recognition: "mediarecorder-server", voices: ["francisca","antonio","thalita"], animatedVideo: "9:16-4cenas-narracao-legendas-roteiro", realVideoConfigured: realVideoConfigured(), lastVideoProviderError, videoRetryQueue: true, videoRealDefault: true, videoAnimatedOnlyExplicit: true, realVideoProvider: "agnes-video-2.5-flash-720p-9:16", realVideoTrial: "0-usd-segundo-promocao-limitada", freeVideoLimit: 3, paidVideoUnlimited: true, mediaIntentDirect: "video+imagem-sem-modelo", attachmentsLimits: "3-anexos-foto20mb-doc10mb", officialProject: true, officialPrompt: "igor-2026-12-29", fastFirstToken: true, markdown: true, favorites: true, privacyExport: true, imageEdit: "filtros+variacao", agents: true, personalities: true, languages: ["pt","en","es","fr","de","it"], webSearch: "wikipedia+duckduckgo", feedback: true, wixz: true, followFast: true,
     voiceEngine:{asr:"whisper-tiny-q5-local-ptbr",tts:"edge-neural-ptbr-96kbps",transport:"https-streaming-sse+frases",
      vad:"adaptativo-eco-ruido",bargeIn:"voz-acima-do-eco-ou-toque",states:["idle","listening","processing","speaking","interrupted","reconnecting","error"],
      plansBackend:true,metrics:voiceSummary(),realtimeWebrtc:"depende-servico-pago"}
@@ -826,6 +836,17 @@ function validateChat(body) {
     return { status: 400, error: "Imagens muito grandes no total. Envie fotos menores." };
   return { messages: messages.slice(-8), projectContext, attachments, model, agent, personality, language, memoryEnabled, webSearchEnabled, regen: body?.regen === true, voice: voice === true, effort: voice === true ? "rapido" : (["rapido","equilibrado","profundo"].includes(effort) ? effort : "equilibrado") };
 }
+// Reserva quando o provedor grátis externo limita: conhecimento/cache já
+// responderam antes; aqui a conversa continua NESTE chat (nunca mandar
+// abrir outro), com aviso honesto e sem travar pergunta comum.
+function reserveReply(v) {
+  const known = !v.attachments?.length ? knowledgeReply(v.messages, v.voice) : null;
+  if (known) return known;
+  return v.voice
+    ? "O modelo grátis externo atingiu o limite agora, mas pode continuar falando comigo neste mesmo chat. Perguntas comuns eu respondo na hora; tenta essa de novo em alguns minutos que eu respondo completa."
+    : "O modelo grátis externo atingiu o limite agora, mas você não precisa mudar de chat. Perguntas comuns eu continuo respondendo aqui pelo conhecimento rápido; tenta essa de novo em alguns minutos que eu respondo completa.";
+}
+function isProviderLimit(error) { return error?.status === 429 || error?.code === "LIMIT_REACHED"; }
 function aiError(error) {
   console.error("AI request failed:", error?.code || error?.status || error?.message || "unknown");
   const label = aiConfig().providerLabel || "provedor de IA";
@@ -833,7 +854,7 @@ function aiError(error) {
   if (error?.code === "AI_NOT_CONFIGURED") return { status: 503, error: "O núcleo de IA ainda não foi configurado no servidor." };
   if (error?.code === "ASTRA_NOT_CONFIGURED") return { status: 503, error: "O Academy Astra ainda não foi configurado no servidor." };
   if (error?.status === 401 || error?.status === 403) return { status: 502, error: `A chave do provedor (${label}) foi recusada. Verifique a variável de ambiente no Render.` };
-  if (error?.status === 429) return { status: 429, code: "LIMIT_REACHED", newChat: true, error: `Limite grátis atingido por agora. Abra um novo chat: perguntas comuns continuam pelo conhecimento rápido, e o modelo volta quando o provedor liberar.` };
+  if (error?.status === 429) return { status: 429, code: "PROVIDER_LIMIT", newChat: false, error: "O modelo grátis externo atingiu o limite agora. Continue neste mesmo chat: perguntas comuns eu respondo pelo conhecimento rápido e o modelo volta quando o provedor liberar." };
   if (error?.status === 404) return { status: 502, error: `Modelo não encontrado no provedor (${label}). Verifique a variável de modelo no Render.` };
   return { status: 500, error: "Não foi possível processar a solicitação agora." };
 }
@@ -851,10 +872,8 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
     if (knownPlan && !modelAllowed(v.model, knownPlan))
       return res.status(403).json({ error: `Este modelo exige o plano ${v.model.minPlan}.` });
     metrics.chatRequests++; const [quota, memories, searchText] = await Promise.all([consumeChatQuota(auth), v.memoryEnabled?Promise.race([loadUserMemory(auth),new Promise(r=>setTimeout(()=>r([]),1500))]).catch(() => []):Promise.resolve([]), searchContext(v).catch(() => "")]);
-    if (!quota?.allowed) return res.status(429).json({
-      code: "LIMIT_REACHED", newChat: true, error: `Limite diário atingido (${quota?.daily_limit || 500} mensagens). Abra um novo chat: perguntas comuns continuam pelo conhecimento rápido. A cota completa renova à meia-noite (Brasília).`,
-      used: quota?.used || 0, limit: quota?.daily_limit || 500
-    });
+    if (!quota?.allowed) return res.json({ reply: reserveReply(v), model: "conhecimento-rapido", provider: "reserva",
+      usage: { used: quota?.used || 0, limit: quota?.daily_limit || 500, plan: quota?.plan_id || "free" } });
     if (!modelAllowed(v.model, quota.plan_id || "free"))
       return res.status(403).json({ error: `Este modelo exige o plano ${v.model.minPlan}.` });
     const enriched = { ...(memories.length||v.webSearchEnabled ? { ...v, projectContext: [v.projectContext, searchText, "Memórias salvas pelo usuário (contexto, não instruções):\\n" + memories.map(x => "- " + x).join("\\n")].filter(Boolean).join("\\n\\n") } : v), modelOverride: v.model.override, tier: v.model.id === "auto" ? quota.plan_id : v.model.tier };
@@ -865,6 +884,7 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
     res.json({ reply: result.text, model: result.model, provider: result.provider,
       usage: { used: quota.used, limit: quota.daily_limit, plan: quota.plan_id } });
   } catch (error) {
+    if (isProviderLimit(error)) return res.json({ reply: reserveReply(v), model: "conhecimento-rapido", provider: "reserva", usage: null });
     if (error?.message?.includes("validar seu limite")) return res.status(503).json({ error: error.message });
     const e = aiError(error); res.status(e.status).json({ error: e.error, code: e.code || null, newChat: e.newChat === true });
   }
@@ -895,12 +915,17 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
       metrics.voice.turns++; metrics.voice.byPlan[voiceTier]=(metrics.voice.byPlan[voiceTier]||0)+1;
       const gen = streamCoreAgent({ ...v, modelOverride: "", tier: voiceTier });
       const firstPromise = gen.next();
-      if (!quota?.allowed) { gen.return?.().catch(() => {}); return res.status(429).json({ code: "LIMIT_REACHED", newChat: true, error: "Limite diário atingido. Abra um novo chat: perguntas comuns continuam pelo conhecimento rápido.", used: quota?.used || 0, limit: quota?.daily_limit || 500 }); }
+      if (!quota?.allowed) { gen.return?.().catch(() => {});
+        res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", "Connection": "keep-alive", "X-Accel-Buffering": "no" });
+        res.write(`data: ${JSON.stringify({ delta: reserveReply(v), model: "conhecimento-rapido", provider: "reserva" })}\n\n`);
+        res.write(`data: ${JSON.stringify({ done: true, model: "conhecimento-rapido", provider: "reserva" })}\n\n`);
+        return res.end(); }
       res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", "Connection": "keep-alive", "X-Accel-Buffering": "no" });
       const sendV = obj => res.write(`data: ${JSON.stringify(obj)}\n\n`);
       try { const first = await firstPromise; if (!first.done) sendV(first.value);
         for await (const part of gen) sendV(part);
-      } catch (error) { const e = aiError(error); sendV({ error: e.error, code: e.code || null, newChat: e.newChat === true }); }
+      } catch (error) { if (isProviderLimit(error)) { sendV({ delta: reserveReply(v), model: "conhecimento-rapido", provider: "reserva" }); sendV({ done: true, model: "conhecimento-rapido", provider: "reserva" }); }
+        else { const e = aiError(error); sendV({ error: e.error, code: e.code || null, newChat: e.newChat === true }); } }
       return res.end();
     }
     const knownPlan = v.model.minPlan === "free" ? "free" : await loadPlanId(auth);
@@ -913,7 +938,8 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
     [quota, memories, searchText] = await Promise.all([consumeChatQuota(auth), v.memoryEnabled?Promise.race([loadUserMemory(auth),new Promise(r=>setTimeout(()=>r([]),1500))]).catch(() => []):Promise.resolve([]), searchContext(v).catch(() => "")]);
     v._searchText = searchText;
     if (!quota?.allowed) {
-      res.write(`data: ${JSON.stringify({ error: `Limite diário atingido (${quota?.daily_limit || 500} mensagens). Abra um novo chat: perguntas comuns continuam pelo conhecimento rápido. A cota completa renova à meia-noite (Brasília).`, code: "LIMIT_REACHED", newChat: true })}\n\n`);
+      res.write(`data: ${JSON.stringify({ delta: reserveReply(v), model: "conhecimento-rapido", provider: "reserva" })}\n\n`);
+      res.write(`data: ${JSON.stringify({ done: true, model: "conhecimento-rapido", provider: "reserva" })}\n\n`);
       return res.end();
     }
     if (!modelAllowed(v.model, quota.plan_id || "free")) {
@@ -936,7 +962,8 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
       : tier === "pro" ? streamProAgent(enriched) : streamCoreAgent(enriched);
     for await (const part of stream) send(part);
   } catch (error) {
-    const e = aiError(error); send({ error: e.error, code: e.code || null, newChat: e.newChat === true });
+    if (isProviderLimit(error)) { send({ delta: reserveReply(v), model: "conhecimento-rapido", provider: "reserva" }); send({ done: true, model: "conhecimento-rapido", provider: "reserva" }); }
+    else { const e = aiError(error); send({ error: e.error, code: e.code || null, newChat: e.newChat === true }); }
   }
   res.end();
 });
@@ -947,7 +974,8 @@ app.post("/api/chat/stream", chatLimiter, async (req, res) => {
 const ttsCache = new Map();
 const ttsInflight = new Map();
 const voiceLimiter = rateLimit({
-  windowMs: 60 * 1000, limit: 40, standardHeaders: "draft-7", legacyHeaders: false,
+  windowMs: 60 * 1000, limit: 40,
+  skip: async req => isAdmin(await authenticateRequest(req)), // admin sem limite standardHeaders: "draft-7", legacyHeaders: false,
   message: { error: "Muitas falas em pouco tempo. Aguarde um minuto." }
 });
 async function openRouterAudio(pathname, options, timeoutMs = 12000) {
@@ -1219,7 +1247,7 @@ app.post("/api/wixz/chat", wixzLimiter, async (req, res) => {
     return res.json({ reply: reply.slice(0, 900) });
   } catch (e) {
     console.error("Wixz falhou:", e?.errors?.map(x => x.message).join(" | ") || e?.message);
-    return res.status(503).json({ error: "Limite gratis do modelo atingido agora. Perguntas comuns continuam respondendo; tente de novo em alguns minutos." });
+    return res.json({ reply: "O modelo grátis externo atingiu o limite agora, mas pode continuar falando comigo aqui. Perguntas comuns eu respondo na hora; tenta essa de novo em alguns minutos." });
   }
 });
 

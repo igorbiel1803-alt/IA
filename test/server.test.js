@@ -568,10 +568,10 @@ test("bateria 1000 perguntas: conhecimento comum certo e relacionado", async () 
   let count = 0;
   const check = (q, re, voice=false) => { count++; const r = ask(q, voice); assert.ok(r && re.test(r), q + " -> " + r); };
   // Exemplos reais do Igor
-  check("Olá, bom dia, tudo bem?", /Bom dia! Tudo bem, e como você tá\?/);
+  check("Olá, bom dia, tudo bem?", /Bom dia! Tudo bem também! E você, como você tá\?/);
   check("como fazer vitamina de abacate", /Vitamina de abacate[\s\S]*leite gelado[\s\S]*liquidificador/);
   check("meu cachorro está passando mal", /veterinário[\s\S]*Não dê remédio de gente|veterinário/);
-  check("tudo beve", /Tudo bem, e como você tá\?/);
+  check("tudo beve", /Tudo bem.*como você tá\?/);
   // Saudações combinadas
   for (const g of ["oi","olá","opa","e aí"]) for (const d of ["bom dia","boa tarde","boa noite"])
     for (const h of ["tudo bem","como você tá","como você está","tudo beve",""])
@@ -687,14 +687,14 @@ test("texto rapido: paralelo, cache e sem retry duplicado", async () => {
   assert.doesNotMatch(html, /await persistMessage\('assistant',reply\)/); // salvar nao trava envio
 });
 
-test("melhor voz gratis e limite com novo chat", async () => {
+test("melhor voz gratis e limite no mesmo chat", async () => {
   const fs = await import("node:fs");
   const html = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
   const index = fs.readFileSync(new URL("../server/index.js", import.meta.url), "utf8");
   assert.match(index, /bestFreeVoice: "edge-neural-ptbr"/);
-  assert.match(index, /code: "LIMIT_REACHED", newChat: true/);
+  assert.match(index, /limitSameChat: true/); assert.match(index, /reserveReply\(v\)/); assert.doesNotMatch(index, /newChat: true/);
   assert.match(index, /knowledgeReply\(v\.messages, v\.voice\)/); // conhecimento sem gastar cota
-  assert.match(html, /showLimitNewChat/); assert.match(html, /Abrir novo chat/);
+  assert.match(html, /showLimitNewChat/); assert.doesNotMatch(html, /Abrir novo chat/); assert.match(html, /neste mesmo chat/);
   assert.match(html, /speechChunksRest/); // primeira frase curta, fala comeca cedo
   assert.match(html, /streamErr\.code==='LIMIT_REACHED'/); // nao repete pedido no limite
   assert.doesNotMatch(html, /SpeechRecognition|speechSynthesis/); // sem reconhecimento nem voz do Google na IA Academy
@@ -1245,4 +1245,76 @@ test("video real Agnes: sem chave 503 sem descontar; com chave gera, status e li
     const html = await (await fetch(b.base + "/")).text();
     assert.doesNotMatch(html, /chave-de-teste/); // chave nunca vai ao navegador
   } finally { b.proc.kill(); mock.close(); }
+});
+
+test("saudacao com erro responde no conhecimento, sem modelo nem limite", async () => {
+  const { knowledgeReply } = await import("../server/agent.js");
+  const ask = q => knowledgeReply([{ role: "user", content: q }]);
+  for (const q of ["Tudo bel", "tudo beve", "tudo bein", "tudo ben", "tudo bem",
+                   "tudo bom", "oi tudo bel", "bom dia tudo bel", "boa noite tudo beve"])
+    assert.match(ask(q), /Tudo bem/, q);
+  assert.match(ask("oi tudo bel como fazer vitamina de abacate"), /Vitamina de abacate/);
+});
+
+
+test("admin todos planos gratis sem cota/modelo/video; limite gratis continua no mesmo chat", async () => {
+  const http = await import("node:http");
+  let quotaCalls = 0;
+  const mock = http.createServer((req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    const admin = (req.headers.authorization || "").includes("admin-token");
+    if (req.url.startsWith("/auth/v1/user"))
+      return res.end(JSON.stringify({ id: admin ? "dono-1" : "cliente-1",
+        email: admin ? "dono@exemplo.com" : "cliente@exemplo.com" }));
+    if (req.url.startsWith("/rest/v1/profiles")) return res.end(JSON.stringify([{ plan_id: "free" }]));
+    if (req.url.startsWith("/rest/v1/rpc/consume_chat_quota")) {
+      quotaCalls++;
+      return res.end(JSON.stringify([{ allowed: false, used: 500, daily_limit: 500, plan_id: "free" }]));
+    }
+    if (req.url.startsWith("/rest/v1/user_memories")) return res.end("[]");
+    if (req.url.startsWith("/rest/v1/messages")) return res.end("[]");
+    res.statusCode = 404; res.end("{}");
+  });
+  await new Promise(r => mock.listen(0, "127.0.0.1", r));
+  const { proc, base } = await startServer({
+    SUPABASE_URL: `http://127.0.0.1:${mock.address().port}`,
+    ADMIN_EMAILS: "dono@exemplo.com" });
+  const admin = { "Content-Type": "application/json", Authorization: "Bearer admin-token" };
+  const cliente = { "Content-Type": "application/json", Authorization: "Bearer cliente-token" };
+  const pergunta = { messages: [{ role: "user", content: "explique um assunto bem especifico xyz" }] };
+  try {
+    const h = await (await fetch(base + "/api/health")).json();
+    assert.equal(h.adminAllPlansFree, true); assert.equal(h.limitSameChat, true); assert.equal(h.limitNewChat, false);
+    const me = await (await fetch(base + "/api/me", { headers: admin })).json();
+    assert.equal(me.admin, true); assert.equal(me.allPlansFree, true);
+    assert.equal(me.plan, "ultra"); assert.equal(me.dailyLimit, null); assert.equal(me.videoLimit, null);
+    // Admin pede modelo Ultra mesmo com perfil free: passa cota/modelo
+    // (sem chave de IA o erro seguinte e 503 de configuracao, nunca 403/429).
+    const admChat = await fetch(base + "/api/chat", { method: "POST", headers: admin,
+      body: JSON.stringify({ ...pergunta, modelId: "glm-5-3-ultra" }) });
+    assert.equal(admChat.status, 503);
+    assert.equal(quotaCalls, 0); // cota do banco nem e consumida para admin
+    for (let i = 0; i < 4; i++) {
+      const v = await fetch(base + "/api/video/claim", { method: "POST", headers: admin,
+        body: JSON.stringify({ deviceUsed: 3 }) });
+      const vd = await v.json();
+      assert.equal(v.status, 200); assert.equal(vd.unlimited, true);
+      assert.equal(vd.plan, "ultra"); assert.match(vd.message, /Administrador: todos os planos grátis/);
+    }
+    // Cliente no limite: reserva responde 200 neste chat, sem newChat.
+    const lim = await fetch(base + "/api/chat", { method: "POST", headers: cliente,
+      body: JSON.stringify(pergunta) });
+    const limData = await lim.json();
+    assert.equal(lim.status, 200); assert.equal(limData.provider, "reserva");
+    assert.match(limData.reply, /não precisa mudar de chat/);
+    const stream = await fetch(base + "/api/chat/stream", { method: "POST", headers: cliente,
+      body: JSON.stringify(pergunta) });
+    const streamText = await stream.text();
+    assert.equal(stream.status, 200); assert.match(streamText, /neste mesmo chat|não precisa mudar de chat/);
+    assert.doesNotMatch(streamText, /newChat/);
+    const html = await (await fetch(base + "/")).text();
+    assert.match(html, /Liberado grátis \(administrador\)/);
+    assert.match(html, /todos os planos estão grátis/);
+    assert.doesNotMatch(html, /Abrir novo chat/);
+  } finally { proc.kill(); mock.close(); }
 });

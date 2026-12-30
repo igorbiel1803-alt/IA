@@ -466,7 +466,7 @@ authClient?.auth.onAuthStateChange((event,session)=>{authSession=session;if(even
  else if(recoveryMode&&authSession)authMessage.textContent='Link aceito. Digite sua nova senha.';
  else if(recoveryMode)authMessage.textContent='Abra o link mais recente de recuperação enviado ao seu e-mail.';const account=document.getElementById('accountEmail');if(account)account.textContent=authSession?.user?.email||'';if(authSession){loadRecentConversations();checkAdmin();}})();
 async function authHeaders(){if(authSession?.access_token&&(!authSession.expires_at||authSession.expires_at*1000>Date.now()+60000))return {'Content-Type':'application/json','Authorization':'Bearer '+authSession.access_token};if(!authClient)throw new Error('Entre na sua conta para continuar.');const {data}=await authClient.auth.getSession();authSession=data.session;if(!authSession)throw new Error('Entre na sua conta para continuar.');return {'Content-Type':'application/json','Authorization':'Bearer '+authSession.access_token};}
-document.getElementById('logout').onclick=async()=>{try{await authClient?.auth.signOut();}catch(e){}authSession=null;userPlan='free';document.getElementById('navAdmin').classList.add('hidden');endCall();renderAuth();};
+document.getElementById('logout').onclick=async()=>{try{await authClient?.auth.signOut();}catch(e){}authSession=null;userPlan='free';isAdminUser=false;document.getElementById('navAdmin').classList.add('hidden');endCall();renderAuth();};
 function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.remove('hidden');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.add('hidden'),3200);
  if(document.getElementById('notifyToggle')?.checked&&window.Notification&&Notification.permission==='granted'&&document.hidden)new Notification('IA Academy AI',{body:msg});}
 /* Markdown seguro: escapa HTML, depois titulos, listas, tabelas, codigo, links */
@@ -571,6 +571,7 @@ document.getElementById('backChat').onclick=showChat;
 const PLAN_INFO={plus:{name:'Academy Plus',price:'R$ 29,90'},pro:{name:'Academy Pro',price:'R$ 59,90'},ultra:{name:'Academy Ultra',price:'R$ 99,90'}};
 document.querySelectorAll('[data-plan-id]').forEach(b=>b.addEventListener('click',()=>{
  const n=document.getElementById('planNotice');
+ if(isAdminUser){n.textContent='Administrador: todos os planos já estão grátis e liberados nesta conta.';return;}
  const show=msg=>{n.textContent=msg;n.scrollIntoView({behavior:'smooth',block:'center'});};
  if(b.dataset.planId==='free'){show('Plano Gratuito selecionado: R$ 0,00 por mês, sem cobrança. Entre na sua conta para usar o chat com o Nemotron 3.5 Lightning. O Gemma 4 31B é do plano pago Pro.');return;}
  if(!authSession){show('Para assinar, primeiro entre na sua conta.');authGate.classList.remove('hidden');authMessage.textContent='Entre para continuar com o plano escolhido.';return;}
@@ -580,7 +581,7 @@ document.querySelectorAll('[data-plan-id]').forEach(b=>b.addEventListener('click
  show('Abrindo o WhatsApp com a mensagem pronta. Depois que o Pix cair, seu plano é liberado na conta '+email+'.');
  window.open('https://wa.me/5534992449540?text='+encodeURIComponent(text),'_blank');
 }));
-let userPlan='free';const PLAN_RANK={free:0,plus:1,pro:2,ultra:3};
+let userPlan='free';let isAdminUser=false;const PLAN_RANK={free:0,plus:1,pro:2,ultra:3};
 const PLAN_BADGE={free:'Grátis',plus:'Plus',pro:'Pro',ultra:'Ultra'};
 let catalog=[];let showAllModels=false;let effort=localStorage.getItem('academy-effort')||'rapido'; /* texto rápido por padrão, igual ChatGPT */
 const FALLBACK_MODELS=[
@@ -629,7 +630,7 @@ document.getElementById('effortRow').onclick=()=>document.getElementById('effort
 document.querySelectorAll('[data-effort]').forEach(b=>b.onclick=()=>{effort=b.dataset.effort;localStorage.setItem('academy-effort',effort);renderModelSheet();});
 fetch('/api/models').then(r=>r.json()).then(d=>{if(d.models?.length){catalog=d.models;const sel=document.getElementById('modelSelect');const keep=sel.value;sel.innerHTML='';catalog.forEach(m=>{const o=document.createElement('option');o.value=m.id;o.textContent=cleanLabel(m);sel.appendChild(o);});sel.value=catalog.some(m=>m.id===keep)?keep:'auto';}renderModelSheet();}).catch(()=>renderModelSheet());
 renderModelSheet();
-async function checkAdmin(){try{const me=await fetch('/api/me',{headers:await authHeaders()});if(me.ok){userPlan=(await me.json()).plan||'free';applyModelLocks();}}catch(e){}try{const r=await fetch('/api/admin/overview',{headers:await authHeaders()});if(r.ok){document.getElementById('navAdmin').classList.remove('hidden');window._adminData=await r.json();}}catch(e){}}
+async function checkAdmin(){try{const me=await fetch('/api/me',{headers:await authHeaders()});if(me.ok){const d=await me.json();isAdminUser=d.admin===true||d.allPlansFree===true;userPlan=isAdminUser?'ultra':(d.plan||'free');applyModelLocks();if(isAdminUser){document.querySelectorAll('[data-plan-id]').forEach(b=>{b.textContent='Liberado grátis (administrador)';});const pn=document.getElementById('planNotice');if(pn)pn.textContent='Administrador: todos os planos estão grátis e liberados nesta conta, sem limite de mensagens, modelos ou vídeos.';}}}catch(e){}try{const r=await fetch('/api/admin/overview',{headers:await authHeaders()});if(r.ok){document.getElementById('navAdmin').classList.remove('hidden');window._adminData=await r.json();}}catch(e){}}
 async function adminActivate(email,planId){
  const notice=document.getElementById('adminNotice');const btn=document.getElementById('adminActivate');
  btn.disabled=true;notice.textContent='Liberando plano para '+email+'…';
@@ -675,7 +676,7 @@ document.getElementById('adminActivate').onclick=()=>{
 document.getElementById('adminRefresh').onclick=loadAdminUsers;
 document.getElementById('navAdmin').onclick=()=>{welcome.classList.add('hidden');cards.classList.add('hidden');chat.classList.add('hidden');plansView.classList.add('hidden');projectsView.classList.add('hidden');memoryView.classList.add('hidden');document.getElementById('adminView').classList.remove('hidden');document.querySelector('.composer-wrap').classList.add('hidden');sidebar.classList.remove('open');document.getElementById('adminNotice').textContent='Acesso administrativo confirmado pelo servidor. Pix caiu? Libere abaixo.';document.getElementById('adminData').textContent=JSON.stringify(window._adminData||{},null,2);loadAdminUsers();};
 document.getElementById('backFromAdmin').onclick=()=>{document.getElementById('adminView').classList.add('hidden');document.querySelector('.composer-wrap').classList.remove('hidden');showChat();};
-function showLimitNewChat(msg){const box=add('assistant',msg||'Limite grátis atingido. Abra um novo chat para continuar nas perguntas comuns.');const b=document.createElement('button');b.className='voice-test';b.textContent='Abrir novo chat';b.style.marginTop='10px';b.onclick=()=>{newChat();voiceFallback('Novo chat aberto. Perguntas comuns respondem pelo conhecimento rápido; o modelo volta quando o limite liberar.');};box.appendChild(document.createElement('br'));box.appendChild(b);chat.scrollTop=chat.scrollHeight;}
+function showLimitNewChat(msg){const text=msg||'O modelo grátis externo atingiu o limite agora. Continue neste mesmo chat: perguntas comuns eu respondo pelo conhecimento rápido.';const box=add('assistant',text);history.push({role:'assistant',content:text});persistMessage('assistant',text).catch(()=>{});chat.scrollTop=chat.scrollHeight;}
 function newChat(){document.getElementById('adminView').classList.add('hidden');plansView.classList.add('hidden');setMenu(false);projectsView.classList.add('hidden');memoryView.classList.add('hidden');document.querySelector('.composer-wrap').classList.remove('hidden');chat.classList.remove('hidden');currentConversationId=null;history=[];chat.innerHTML='';welcome.classList.remove('hidden');cards.classList.remove('hidden');input.value='';if(typeof callActive!=='undefined'&&callActive){callTurnSeq++;callListenSeq++;stopSpeaking();stopRecording();if(callAbort){try{callAbort.abort();}catch(e){}callAbort=null;}callBusy=false;callListening=false;callErrors=0;lastSpoken='';voiceTranscript.textContent='Novo chat. Pode falar.';if(!callMuted)listenCall();else setCallState('error','Toque para falar');}else input.focus();}
 document.getElementById('new').onclick=newChat;
 document.querySelectorAll('[data-prompt]').forEach(el=>el.addEventListener('click',()=>{showChat();setMenu(false);input.value=el.dataset.prompt;input.focus();input.style.height='auto';input.style.height=Math.min(input.scrollHeight,180)+'px';}));
@@ -1102,7 +1103,7 @@ async function voiceTurn(text){
   persistMessage('assistant',reply).catch(()=>{});
   voiceTranscript.textContent=reply;
   const spoke=await Promise.race([speakQueue.then(()=>true),new Promise(r=>setTimeout(()=>r(false),30000))]);if(!spoke)stopSpeaking(); /* nunca volta a ouvir com a propria voz tocando */
- }catch(err){if(turn!==callTurnSeq)return; /* abort com mesmo turno = prazo estourado: mostra erro e destrava */reportVoiceEvent('error',0);voiceTranscript.textContent='Erro ao responder: '+err.message;setCallState('error','Toque para falar');if(err.code==='LIMIT_REACHED'||err.newChat){history=[];showLimitNewChat(err.message);await speakReply('Limite grátis atingido. Abri um novo chat: perguntas comuns eu respondo, e o modelo volta quando o limite liberar. Pode falar.');}if(!reply)history.pop();}
+ }catch(err){if(turn!==callTurnSeq)return; /* abort com mesmo turno = prazo estourado: mostra erro e destrava */reportVoiceEvent('error',0);voiceTranscript.textContent='Erro ao responder: '+err.message;setCallState('error','Toque para falar');if(err.code==='LIMIT_REACHED'||err.code==='PROVIDER_LIMIT'||err.newChat){showLimitNewChat(err.message);await speakReply('O modelo grátis externo atingiu o limite agora, mas pode continuar falando comigo neste mesmo chat. Perguntas comuns eu respondo na hora.');}if(!reply)history.pop();}
  if(turn!==callTurnSeq)return;callAbort=null;stopBargeIn();callBusy=false;
  if(callActive&&!callMuted)listenCall();
  else if(callActive)setCallState('idle','Toque para falar');

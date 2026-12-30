@@ -384,11 +384,11 @@ export function knowledgeReply(messages, voice = false) {
   if (expanded) return expanded;
   // Saudações combinadas: "olá bom dia tudo bem" -> responde a saudação e pergunta de volta.
   const greet = key.match(/\b(bom dia|boa tarde|boa noite)\b/);
-  const howAreYou = /(tudo bem|tudo beve|como voce ta|como voce esta|como vai|ta bem|to bem|beve)/.test(key);
-  const onlyGreeting = key.replace(/\b(ola|oi|opa|e ai|eae|fala ai|bom dia|boa tarde|boa noite|tudo bem|tudo beve|como voce ta|como voce esta|como vai|ta bem|igor|gente|pessoal)\b/g, "").trim() === "";
+  const howAreYou = /(tudo (bem|bel|beve|bein|ben|beem|bemm|be|bom|tranquilo|certo|joia)|como voce ta|como voce esta|como vai|ta bem|to bem|beve)/.test(key);
+  const onlyGreeting = key.replace(/\b(ola|oi|opa|e ai|eae|fala ai|bom dia|boa tarde|boa noite|tudo bem|tudo bel|tudo beve|tudo bein|tudo ben|tudo beem|tudo bemm|tudo be|tudo bom|tudo tranquilo|tudo certo|tudo joia|como voce ta|como voce esta|como vai|ta bem|igor|gente|pessoal)\b/g, "").trim() === "";
   if (onlyGreeting && (greet || howAreYou || /^(oi|ola|opa|e ai|eae|fala ai)$/.test(key))) {
     const hello = greet ? greet[1].replace(/^./, c => c.toUpperCase()) + "!" : "Oi!";
-    return howAreYou ? `${hello} Tudo bem, e como você tá?` : `${hello} Pode falar.`;
+    return howAreYou ? `${hello} Tudo bem também! E você, como você tá?` : `${hello} Pode falar.`;
   }
   if (/^(obrigado|obrigada|brigado|valeu|vlw|muito obrigado)$/.test(key)) return "De nada!";
   if (/^(tchau|ate logo|ate mais|fui)$/.test(key)) return "Tchau! Até logo.";
